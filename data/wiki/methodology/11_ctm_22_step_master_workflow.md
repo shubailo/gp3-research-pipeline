@@ -760,12 +760,14 @@ Once your manuscript is fully completed, you must go through the checklist and f
 item is found, and submit it as supplementary material.
 Remember to use the PRISMA 2020 for abstracts for the abstract.
 Stages of manuscript writing
-This document details the phases your manuscript writing should go through.
+This document details the phases your manuscript writing should go through: [`13. CTM Meta-Analysis Manuscript Drafting & vA–vG Versioning`](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/13_manuscript_drafting_and_versioning.md).
 Group Meeting template with manuscript drafting
 
 Meta-analysis template
 This template serves as a guide on how to structure your meta-analysis. Please remember to phrase things in your
 own words!
+- Modernized GP3/CTM Working Template (R/REML+HKSJ/RVE): [`CTM_META_ANALYSIS_MANUSCRIPT_TEMPLATE.md`](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/templates/CTM_META_ANALYSIS_MANUSCRIPT_TEMPLATE.md)
+- Archival Original CTM Template & `vA`–`vG` Letter: [`CTM_META_ANALYSIS_MANUSCRIPT_GUIDE_ORIGINAL.md`](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/resources/CTM_META_ANALYSIS_MANUSCRIPT_GUIDE_ORIGINAL.md)
 PRISMA flowchart
 This is a shinyapp to create the PRISMA flowchart, which details the selection process.
 Graphical abstract

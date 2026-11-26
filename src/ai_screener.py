@@ -27,6 +27,10 @@ Függőségek: scikit-learn, pandas, numpy
 import os
 import sys
 import argparse
+import hashlib
+import json
+import tempfile
+from pathlib import Path
 from typing import Optional, List, Tuple
 import pandas as pd
 import numpy as np
@@ -59,8 +63,6 @@ def find_project_csv(project_slug: str) -> Optional[str]:
         os.path.join(PROJECT_ROOT, "projects", project_slug, "data", f"screening_decisions_{project_slug}.csv"),
         os.path.join(PROJECT_ROOT, "projects", project_slug, "data", "screening_decisions.csv"),
         os.path.join(PROJECT_ROOT, "projects", project_slug, "literature", "screening_results.csv"),
-        os.path.join(PROJECT_ROOT, "projects", project_slug, "deduplicated_records.csv"),
-        os.path.join(PROJECT_ROOT, "projects", project_slug, "literature", "deduplicated_records.csv"),
     ]
     data_dir = os.path.join(PROJECT_ROOT, "projects", project_slug, "data")
     if os.path.exists(data_dir):
@@ -84,10 +86,13 @@ def find_project_csv(project_slug: str) -> Optional[str]:
     return None
 
 
-def run_screener(csv_path: str, threshold: float = 0.10, out_dir: Optional[str] = None) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def run_screener(csv_path: str, threshold: float = 0.10, out_dir: Optional[str] = None, *,
+                 expected_project: Optional[str] = None) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     Végrehajtja a Tier 1 TF-IDF rangsorolást a megadott CSV fájlon.
     """
+    if not 0 <= threshold <= 1:
+        raise ValueError("Threshold must be between 0 and 1")
     if not os.path.exists(csv_path):
         raise FileNotFoundError(f"A megadott CSV nem található: {csv_path}")
 
@@ -107,8 +112,11 @@ def run_screener(csv_path: str, threshold: float = 0.10, out_dir: Optional[str] 
 
     # 1. Betöltés
     print("\n[1/5] Adatbázis betöltése...")
-    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    df = pd.read_csv(csv_path, encoding="utf-8-sig", dtype={"id": str, "project": str, "round": str, "source_sha256": str})
     print(f"      Sorok száma: {len(df)}")
+
+    if expected_project and "project" in df and not df["project"].eq(expected_project).all():
+        raise ValueError("Screening decisions belong to a different project")
 
     # Oszlop-azonosítás rugalmasan
     cols = df.columns.tolist()
@@ -165,49 +173,30 @@ def run_screener(csv_path: str, threshold: float = 0.10, out_dir: Optional[str] 
     print(f"      INCLUDE (referencia profil): {len(include_df)} rekord")
     print(f"      EXCLUDE (rangsorolandó):     {len(exclude_df)} rekord")
 
-    # 3. TF-IDF modellépítés
-    print("\n[3/5] TF-IDF vektorizáció és centroid képzés...")
-    vectorizer = TfidfVectorizer(
-        ngram_range=(1, 2),
-        min_df=2,
-        max_df=0.95,
-        sublinear_tf=True,
-        max_features=15000,
-        stop_words=None,
-    )
-
-    all_texts = df["_text"].tolist()
-    tfidf_matrix = vectorizer.fit_transform(all_texts)
-
-    include_indices = include_df.index.tolist()
-    include_vectors = tfidf_matrix[include_indices]
-    include_centroid = np.asarray(include_vectors.mean(axis=0))
-
-    feature_names = vectorizer.get_feature_names_out()
-    centroid_flat = include_centroid.flatten()
-    top20_idx = centroid_flat.argsort()[::-1][:15]
-    print("      Top 15 legfontosabb referencia-kifejezés (TF-IDF súly):")
-    for i in top20_idx:
-        print(f"        • {centroid_flat[i]:.4f}  {feature_names[i]}")
-
-    # 4. Koszinusz hasonlóság
-    print(f"\n[4/5] Hasonlóság kalkuláció {len(exclude_df)} kizárt rekordon...")
-    exclude_indices = exclude_df.index.tolist()
-    exclude_vectors = tfidf_matrix[exclude_indices]
-    scores = cosine_similarity(exclude_vectors, include_centroid.reshape(1, -1)).flatten()
+    # Empty reductions and a zero-row cosine matrix are undefined.
+    if exclude_df.empty:
+        scores = np.array([], dtype=float)
+    else:
+        texts = df["_text"].tolist()
+        vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_df=0.95,
+                                     sublinear_tf=True, max_features=15000)
+        try:
+            matrix = vectorizer.fit_transform(texts)
+        except ValueError as exc:
+            if not any(reason in str(exc) for reason in ("max_df corresponds", "After pruning", "empty vocabulary")):
+                raise
+            vectorizer.set_params(min_df=1, max_df=1.0)
+            matrix = vectorizer.fit_transform(texts)
+        centroid = np.asarray(matrix[include_df.index].mean(axis=0))
+        scores = cosine_similarity(matrix[exclude_df.index], centroid).ravel()
 
     exclude_df["TF_IDF_Score"] = scores
-    exclude_df_sorted = exclude_df.sort_values("TF_IDF_Score", ascending=False).reset_index(drop=True)
+    exclude_df_sorted = exclude_df.sort_values("TF_IDF_Score", ascending=False, kind="stable").reset_index(drop=True)
     exclude_df_sorted.insert(0, "Rank", range(1, len(exclude_df_sorted) + 1))
-
-    print(f"      Statisztika: Max={scores.max():.4f}, Mean={scores.mean():.4f}, Median={np.median(scores):.4f}")
-    print(f"      Rekordok száma küszöbérték szerint:")
-    for th in [0.05, 0.10, 0.15, 0.20, 0.25, 0.30]:
-        print(f"        > {th:.2f}: {(scores > th).sum():4d} rekord")
 
     # 5. Mentés
     print(f"\n[5/5] Eredmények mentése...")
-    save_cols = [c for c in ["Rank", "TF_IDF_Score", "Rayyan ID (Sorszám)", "Első Szerző & Év", title_col, "Folyóirat", decision_col, "Rayyan Kizárási Ok (Reason)", "Rövid Orvosi Indoklás (HU)", abstract_col] if c in exclude_df_sorted.columns]
+    save_cols = [c for c in ["Rank", "TF_IDF_Score", "project", "round", "source_sha256", "id", "Rayyan ID (Sorszám)", "Első Szerző & Év", title_col, "Folyóirat", decision_col, "Rayyan Kizárási Ok (Reason)", "Rövid Orvosi Indoklás (HU)", abstract_col] if c in exclude_df_sorted.columns]
     
     exclude_df_sorted[save_cols].to_csv(out_all_path, index=False, encoding="utf-8-sig")
     print(f"      ✅ Teljes rangsor mentve: {out_all_path}")
@@ -236,6 +225,8 @@ def main():
     parser.add_argument("--threshold", type=float, default=0.10, help="Tier 2 review küszöbérték (alapértelmezett: 0.10)")
     parser.add_argument("--output-dir", type=str, default=None, help="Kimeneti könyvtár (alapértelmezett: scratch/)")
 
+    parser.add_argument("--fresh-output", action="store_true", help="Publish both CSVs together in a new output directory")
+
     if len(sys.argv) == 2 and not sys.argv[1].startswith("-"):
         try:
             th = float(sys.argv[1])
@@ -253,15 +244,26 @@ def main():
     if not csv_path:
         csv_path = find_project_csv(args.project)
         if not csv_path:
-            default_path = os.path.join(PROJECT_ROOT, "projects", "meta_hyperglycaemia", "data", "CTM_Screening_Decisions_2981.csv")
-            if os.path.exists(default_path):
-                csv_path = default_path
-            else:
-                print(f"[ERROR] Nem található screening CSV a '{args.project}' projekthez!", file=sys.stderr)
-                sys.exit(1)
+            parser.exit(1, f"Missing screening decisions for project {args.project}\n")
 
     try:
-        run_screener(csv_path=csv_path, threshold=args.threshold, out_dir=args.output_dir)
+        if args.fresh_output:
+            target = Path(args.output_dir)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                raise FileExistsError(f"Choose a new ranking directory: {target}")
+            with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+                result = Path(staging) / "ranking"
+                snapshot = Path(staging) / "screening_decisions.csv"
+                snapshot.write_bytes(Path(csv_path).read_bytes())
+                run_screener(str(snapshot), args.threshold, str(result), expected_project=args.project)
+                receipt = {"project": args.project, "threshold": args.threshold,
+                           "input_sha256": hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                           "queue_sha256": hashlib.sha256((result / "tier2_review_queue.csv").read_bytes()).hexdigest()}
+                (result / "ranking.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+                result.rename(target)
+        else:
+            run_screener(csv_path=csv_path, threshold=args.threshold, out_dir=args.output_dir)
     except Exception as e:
         print(f"[ERROR] Hiba a szűrés futtatása során: {e}", file=sys.stderr)
         sys.exit(1)

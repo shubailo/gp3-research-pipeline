@@ -2,6 +2,9 @@
 import os
 import sys
 import argparse
+import math
+import re
+from datetime import date
 from typing import Dict, Any, List, Tuple, Set, Optional
 
 # Ensure workspace root is in sys.path
@@ -12,6 +15,7 @@ if WORKSPACE_ROOT not in sys.path:
 import openpyxl
 
 from src.utils.console import configure_utf8_console
+from src.utils.math_stats import calculate_or_from_ci
 
 # Known valid country names and common aliases in dataset
 VALID_COUNTRIES: Set[str] = {
@@ -61,6 +65,10 @@ class OrsRrsCols:
     CONFOUNDERS = 32
 
 
+def study_key(value):
+    return " ".join(str(value or "").replace("_", " ").casefold().split())
+
+
 class ExtractionIntegrityAuditor:
     """Audits CTM extraction workbook for structural and mathematical validity."""
 
@@ -72,7 +80,7 @@ class ExtractionIntegrityAuditor:
 
     def load_workbook(self) -> bool:
         try:
-            self.wb = openpyxl.load_workbook(self.wb_path, data_only=True)
+            self.wb = openpyxl.load_workbook(self.wb_path, data_only=True, read_only=True)
             return True
         except Exception as exc:
             self.errors.append(f"FATAL: Unable to load workbook at '{self.wb_path}': {exc}")
@@ -86,18 +94,20 @@ class ExtractionIntegrityAuditor:
         ws = self.wb['Basic layout']
         studies: Dict[str, Dict[str, Any]] = {}
 
-        for r in range(4, ws.max_row + 1):
-            num = ws.cell(r, BasicLayoutCols.NUM).value
+        for r, row in enumerate(ws.iter_rows(min_row=4, max_col=BasicLayoutCols.COMP_N, values_only=True), 4):
+            num = row[BasicLayoutCols.NUM - 1]
             if num is None:
+                if any(row[i - 1] for i in (BasicLayoutCols.AUTHOR, BasicLayoutCols.YEAR, BasicLayoutCols.DOI)):
+                    self.errors.append(f"Basic layout row {r}: missing study number.")
                 continue
 
-            author = ws.cell(r, BasicLayoutCols.AUTHOR).value
-            year = ws.cell(r, BasicLayoutCols.YEAR).value
-            doi = ws.cell(r, BasicLayoutCols.DOI).value
-            country = ws.cell(r, BasicLayoutCols.COUNTRY).value
-            centers = ws.cell(r, BasicLayoutCols.CENTERS).value
-            exp_n = ws.cell(r, BasicLayoutCols.EXP_N).value
-            comp_n = ws.cell(r, BasicLayoutCols.COMP_N).value
+            author = row[BasicLayoutCols.AUTHOR - 1]
+            year = row[BasicLayoutCols.YEAR - 1]
+            doi = row[BasicLayoutCols.DOI - 1]
+            country = row[BasicLayoutCols.COUNTRY - 1]
+            centers = row[BasicLayoutCols.CENTERS - 1]
+            exp_n = row[BasicLayoutCols.EXP_N - 1]
+            comp_n = row[BasicLayoutCols.COMP_N - 1]
 
             study_tag = f"Row {r} (ID #{num}: {author} {year})"
 
@@ -110,24 +120,30 @@ class ExtractionIntegrityAuditor:
                 if not author[0].isupper():
                     self.errors.append(f"{study_tag}: First Author '{author}' must be capitalized.")
 
-            if not isinstance(year, int) or year < 1990 or year > 2026:
-                self.errors.append(f"{study_tag}: Year '{year}' is invalid (must be 1990-2026).")
+            if type(year) is not int or not 1000 <= year <= date.today().year:
+                self.errors.append(f"{study_tag}: Year '{year}' is invalid.")
 
             if not doi or not str(doi).startswith("10."):
                 self.warnings.append(f"{study_tag}: DOI '{doi}' format non-standard or missing.")
 
-            if not country or country not in VALID_COUNTRIES:
+            if not isinstance(country, str) or not country.strip():
                 self.errors.append(f"{study_tag}: Country '{country}' is invalid or misplaced demography!")
 
-            if not isinstance(centers, int) or centers < 1:
+            elif country.strip() not in VALID_COUNTRIES:
+                self.warnings.append(f"{study_tag}: Verify country name: {country}.")
+
+            if type(centers) is not int or centers < 1:
                 self.errors.append(f"{study_tag}: Centers count '{centers}' must be integer >= 1.")
 
-            if not isinstance(exp_n, int) or exp_n < 1:
+            if type(exp_n) is not int or exp_n < 1:
                 self.errors.append(f"{study_tag}: Exposure N '{exp_n}' must be integer >= 1.")
-            if not isinstance(comp_n, int) or comp_n < 1:
+            if type(comp_n) is not int or comp_n < 1:
                 self.errors.append(f"{study_tag}: Comparator N '{comp_n}' must be integer >= 1.")
 
-            studies[f"{author}_{year}"] = {
+            key = study_key(f"{author} {year}")
+            if key in studies:
+                self.errors.append(f"{study_tag}: Duplicate study ID also present in row {studies[key]['row']}.")
+            studies[key] = {
                 'row': r,
                 'author': author,
                 'year': year,
@@ -137,7 +153,10 @@ class ExtractionIntegrityAuditor:
             }
         return studies
 
-    def audit_ors_rrs(self) -> int:
+    def audit_ors_rrs(self, studies=None) -> int:
+        if self.wb is None:
+            self.errors.append("No workbook loaded.")
+            return 0
         sheet_name = 'ORs - RRs' if 'ORs - RRs' in self.wb.sheetnames else 'ORs and RRs'
         if not self.wb or sheet_name not in self.wb.sheetnames:
             self.errors.append(f"Missing required worksheet: '{sheet_name}'")
@@ -146,51 +165,61 @@ class ExtractionIntegrityAuditor:
         ws = self.wb[sheet_name]
         outcomes_checked = 0
 
-        for r in range(4, ws.max_row + 1):
-            outcome = ws.cell(r, OrsRrsCols.OUTCOME).value
+        for r, row in enumerate(ws.iter_rows(min_row=4, max_col=OrsRrsCols.CONFOUNDERS, values_only=True), 4):
+            outcome = row[OrsRrsCols.OUTCOME - 1]
             if outcome is None:
+                if row[OrsRrsCols.STUDY_ID - 1] is not None:
+                    self.errors.append(f"ORs-RRs row {r}: missing outcome.")
                 continue
 
             outcomes_checked += 1
-            study_id = ws.cell(r, OrsRrsCols.STUDY_ID).value
-            a = ws.cell(r, OrsRrsCols.A).value
-            total_i = ws.cell(r, OrsRrsCols.TOTAL_I).value
-            c = ws.cell(r, OrsRrsCols.C).value
-            total_c = ws.cell(r, OrsRrsCols.TOTAL_C).value
-            pe = ws.cell(r, OrsRrsCols.PE).value
-            ci_min = ws.cell(r, OrsRrsCols.CI_MIN).value
-            ci_max = ws.cell(r, OrsRrsCols.CI_MAX).value
-            p_val = ws.cell(r, OrsRrsCols.P_VAL).value
-            confounders = ws.cell(r, OrsRrsCols.CONFOUNDERS).value
+            study_id = row[OrsRrsCols.STUDY_ID - 1]
+            a = row[OrsRrsCols.A - 1]
+            total_i = row[OrsRrsCols.TOTAL_I - 1]
+            c = row[OrsRrsCols.C - 1]
+            total_c = row[OrsRrsCols.TOTAL_C - 1]
+            pe = row[OrsRrsCols.PE - 1]
+            ci_min = row[OrsRrsCols.CI_MIN - 1]
+            ci_max = row[OrsRrsCols.CI_MAX - 1]
+            p_val = row[OrsRrsCols.P_VAL - 1]
+            confounders = row[OrsRrsCols.CONFOUNDERS - 1] or row[28]
 
             row_tag = f"ORs-RRs Row {r} ({study_id} - {outcome})"
 
             if not study_id or any(fp in str(study_id).lower() for fp in ['pdf', 'unknown', 'author_']):
                 self.errors.append(f"{row_tag}: Study ID contains forbidden placeholder: '{study_id}'.")
 
-            if a is not None and total_i is not None:
-                if a > total_i:
-                    self.errors.append(f"{row_tag}: Events in Intervention (a={a}) exceeds Total (Total_I={total_i})!")
-                if a < 0 or total_i <= 0:
-                    self.errors.append(f"{row_tag}: Negative or zero values in Intervention counts: a={a}, Total_I={total_i}")
+            if studies is not None and study_key(study_id) not in studies:
+                self.errors.append(f"{row_tag}: Study ID absent from Basic layout.")
 
-            if c is not None and total_c is not None:
-                if c > total_c:
-                    self.errors.append(f"{row_tag}: Events in Comparator (c={c}) exceeds Total (Total_C={total_c})!")
-                if c < 0 or total_c <= 0:
-                    self.errors.append(f"{row_tag}: Negative or zero values in Comparator counts: c={c}, Total_C={total_c}")
+            counts = (a, total_i, c, total_c)
+            for events, total in ((a, total_i), (c, total_c)):
+                vals = [v for v in (events, total) if v is not None]
+                if any(type(v) not in (int, float) or not math.isfinite(v) or not float(v).is_integer() for v in vals):
+                    self.errors.append(f"{row_tag}: Counts must be finite integers.")
+                elif ((total is not None and total <= 0) or (events is not None and
+                      (events < 0 or (total is not None and events > total)))):
+                    self.errors.append(f"{row_tag}: Events outside denominator.")
 
-            if pe is not None and ci_min is not None and ci_max is not None:
-                if not (min(ci_min, ci_max) <= pe <= max(ci_min, ci_max)):
-                    self.errors.append(f"{row_tag}: Point estimate {pe} is OUTSIDE 95% CI [{ci_min}, {ci_max}]!")
+            has_estimate = False
+            for effect, lower, upper in ((pe, ci_min, ci_max), (row[19], row[21], row[22])):
+                if any(v is not None for v in (effect, lower, upper)):
+                    try:
+                        calculate_or_from_ci(effect, lower, upper)
+                        has_estimate = True
+                    except ValueError as exc:
+                        self.errors.append(f"{row_tag}: {exc}")
+            if not has_estimate and not all(v is not None for v in counts):
+                self.errors.append(f"{row_tag}: No complete count table or effect with confidence interval.")
 
             if p_val is not None:
+                text = str(p_val).strip()
+                match = re.fullmatch(r"(?:p\s*)?(?:[<>=≤≥]{1,2}\s*)?([0-9.eE+-]+)", text, re.I)
                 try:
-                    p_num = float(p_val)
-                    if not (0.0 <= p_num <= 1.0):
-                        self.errors.append(f"{row_tag}: P-value {p_val} is out of probability bounds [0, 1]!")
+                    if not match or not 0 <= float(match[1]) <= 1:
+                        raise ValueError
                 except ValueError:
-                    pass
+                    self.errors.append(f"{row_tag}: Invalid p-value {p_val!r}.")
 
             if not confounders or len(str(confounders).strip()) < 5:
                 self.warnings.append(f"{row_tag}: Confounder adjustments empty or sparse.")
@@ -198,6 +227,8 @@ class ExtractionIntegrityAuditor:
         return outcomes_checked
 
     def run(self) -> Dict[str, Any]:
+        self.errors = []
+        self.warnings = []
         if not self.load_workbook():
             return {
                 'passed': False,
@@ -207,8 +238,14 @@ class ExtractionIntegrityAuditor:
                 'outcomes_count': 0
             }
 
-        studies = self.audit_basic_layout()
-        outcomes_checked = self.audit_ors_rrs()
+        try:
+            studies = self.audit_basic_layout()
+            outcomes_checked = self.audit_ors_rrs(studies)
+            if not studies or not outcomes_checked:
+                self.errors.append("No auditable study/outcome rows in the CTM odds-ratio workbook.")
+        finally:
+            self.wb.close()
+            self.wb = None
         passed = (len(self.errors) == 0)
 
         return {
@@ -247,8 +284,8 @@ def main(wb_path: Optional[str] = None) -> int:
         print("\nVERDICT: [FAIL] - Quality gates violated. Correct errors immediately!")
         return 1
 
-    print("VERDICT: [PASS 100%] - Clean, verified, zero-hallucination data extraction confirmed.")
-    print("All study identifiers, demographic locations, and statistical bounds are valid.")
+    print("VERDICT: [PASS 100%] - Workbook structure and numerical checks passed.")
+    print("Source-level verification requires comparison with the original studies.")
     return 0
 
 

@@ -9,16 +9,17 @@
 ## 🏛️ Wiki Architecture and Purpose
 
 This knowledge base is built upon two interconnected pillars:
-1. **[Methodology & CTM Curriculum Repository (`methodology/`)](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/INDEX.md):** The Semmelweis University Centre for Translational Medicine (CTM) 22-step master workflow, Cochrane Handbook v6.5 directives, data extraction standards, and biostatistical protocols (12 canonical chapters).
+1. **[Methodology & CTM Curriculum Repository (`methodology/`)](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/INDEX.md):** The Semmelweis University Centre for Translational Medicine (CTM) 22-step master workflow, Cochrane Handbook v6.5 directives, data extraction standards, biostatistical protocols, and manuscript drafting templates (13 canonical chapters).
 2. **Research Projects & Study Dossiers:** Transparent, study-level evidence sheets, raw verification dossiers, and BoostR extraction workbooks for ongoing systematic reviews.
 
 ```
 data/wiki/
 ├── README.md                                  ◄── You are here (Central Portal)
-├── templates/                                 ◄── Standardized extraction & protocol templates
+├── templates/                                 ◄── Standardized extraction, PROSPERO & manuscript templates
+│   ├── CTM_META_ANALYSIS_MANUSCRIPT_TEMPLATE.md   Modernized CTM manuscript working template (R/REML/RVE + vA–vG)
 │   ├── Data_extraction_template_v9.xlsx           Official CTM 14-sheet extraction workbook
 │   └── PROSPERO_REGISTRATION_TEMPLATE.md          Field-by-field PROSPERO form template (v6.0/v6.1)
-├── methodology/                               ◄── CTM & Cochrane Methodology Knowledge Base (12 chapters)
+├── methodology/                               ◄── CTM & Cochrane Methodology Knowledge Base (13 chapters)
 │   ├── INDEX.md                                   Methodology Navigation Index
 │   ├── 01_translational_medicine_model.md         The 4-stage translational cycle
 │   ├── 02_topic_selection_finer.md                Topic selection & FINER criteria
@@ -31,14 +32,16 @@ data/wiki/
 │   ├── 09_statistical_synthesis_and_heterogeneity.md  Poolability rule, RVE & TSA
 │   ├── 10_grade_and_storytelling.md               6-sentence summary & GRADE evidence profiles
 │   ├── 11_ctm_22_step_master_workflow.md          The 22-step CTM Master Workflow & Moodle curriculum
-│   └── 12_cochrane_handbook_v6_5_reference.md     Cochrane Handbook v6.5 reference manual
+│   ├── 12_cochrane_handbook_v6_5_reference.md     Cochrane Handbook v6.5 reference manual
+│   └── 13_manuscript_drafting_and_versioning.md   CTM manuscript template, word/visual budgets & vA–vG staging
 ├── resources/                                 ◄── CTM & PROSPERO reference documents & guides
+│   ├── CTM_META_ANALYSIS_MANUSCRIPT_GUIDE_ORIGINAL.md  Archival verbatim CTM manuscript guide & vA–vG letter
 │   └── PROSPERO_REGISTRATION_GUIDE_v6.1.md        Complete markdown edition of CTM PROSPERO Guide v6.0/v6.1
 ```
 
 ---
 
-## 📚 1. CTM Methodology Knowledge Base (12 Canonical Chapters)
+## 📚 1. CTM Methodology Knowledge Base (13 Canonical Chapters)
 
 | Chapter | Title | Core Topics & CTM Standards |
 |:---:|---|---|
@@ -54,6 +57,7 @@ data/wiki/
 | **10** | **[GRADE & Storytelling](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/10_grade_and_storytelling.md)** | CTM 6-sentence findings narrative, GRADE certainty profiles (SoF tables), PRISMA 2020 reporting |
 | **11** | **[CTM 22-Step Master Workflow](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/11_ctm_22_step_master_workflow.md)** | Institutional governance: 8 SMS milestone gates; full official Semmelweis CTM Moodle curriculum (45 pages) |
 | **12** | **[Cochrane Handbook v6.5 Reference](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/12_cochrane_handbook_v6_5_reference.md)** | International gold-standard reference manual summaries across Chapters 1–26 with autonomous agent rules |
+| **13** | **[Manuscript Drafting & `vA`–`vG` Staging](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/13_manuscript_drafting_and_versioning.md)** | CTM drafting sequence, dual-tier word/visual budgets, `vA`–`vG` staging, hybrid PRISMA/ZeroGPT rule; [Template](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/templates/CTM_META_ANALYSIS_MANUSCRIPT_TEMPLATE.md) |
 
 ---
 
@@ -70,6 +74,7 @@ Research projects and their data dossiers reside in local workspaces (completely
 ## 🛠️ Related Pipeline Tools and Scripts
 
 - **Protocol Linter:** `python src/validate_protocol.py PROTOCOL.md`
+- **Manuscript Linter (`vA`–`vG`):** `python src/run_pipeline.py validate-manuscript <file|slug> [--stage vB]`
 - **Phase Gate Checker:** `python src/check_phase_gate.py --target-phase <N>`
 - **Literature Search:** `python src/literature_search.py "<query>" --analyze`
 - **Literature Screening:** `python src/screen_literature.py --from-file <search.json>`

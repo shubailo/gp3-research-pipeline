@@ -33,6 +33,8 @@ import os
 import sys
 import json
 import argparse
+import hashlib
+from pathlib import Path
 import urllib.request
 import re
 from datetime import datetime
@@ -47,6 +49,7 @@ WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if WORKSPACE_DIR not in sys.path:
     sys.path.insert(0, WORKSPACE_DIR)
 
+from src.check_phase_gate import atomic_text_writer, state_write_lock
 from src.utils.console import configure_utf8_console
 configure_utf8_console()
 
@@ -248,12 +251,60 @@ Minden cellához kötelező a Provenance Log szekció kitöltése.
 """
 
 
+def _check_identifiers(project, study_id):
+    for name in (project, study_id):
+        if (not isinstance(name, str) or not name.strip() or name in (".", "..")
+                or Path(name).name != name or ":" in name):
+            raise ValueError("Project and study must be single path components")
+
+
 def check_source_availability(pmid: Optional[str], project: str, study_id: str) -> Tuple[str, Optional[str], Optional[str]]:
     """
     1. Lépés: PMC Élő API Lekérdezés (NCBI E-utilities)
     2. Lépés: Fallback helyi PDF-re
     3. Lépés: Hiányzó forrás jelzése
     """
+    _check_identifiers(project, study_id)
+
+    def normalized(value):
+        return " ".join(re.findall(r"[^\\W_]+", str(value or "").casefold()))
+
+    base = Path(WORKSPACE_DIR)
+    directories = [base / "projects" / project / "pdfs", base / "data" / "pdfs" / project]
+    if project == "neonatal_antibiotics":
+        directories.append(base / "data" / "pdfs" / "meta_antibiotics")
+    wanted = normalized(study_id)
+    candidates = set()
+    for folder in directories:
+        if folder.is_dir():
+            for path in folder.rglob("*"):
+                if path.is_file() and path.suffix.lower() == ".pdf" and normalized(path.stem) == wanted:
+                    candidates.add(path.resolve())
+    master = base / "results" / project / "fulltext_screening_master_325.xlsx"
+    if master.is_file():
+        import openpyxl
+        wb = openpyxl.load_workbook(master, read_only=True, data_only=True)
+        try:
+            for row in wb.active.iter_rows(min_row=2, max_col=14, values_only=True):
+                mid, author, year, record_pmid, filename = (str(row[i] or "").strip() for i in (0, 2, 3, 8, 13))
+                ids = {normalized(mid), normalized(f"study {mid}")}
+                if mid.isdecimal():
+                    ids.add(normalized(f"study {int(mid):03d}"))
+                if author and year:
+                    ids.add(normalized(f"{author} {year}"))
+                if pmid and record_pmid and record_pmid != str(pmid):
+                    continue
+                if wanted not in ids and not (pmid and record_pmid == str(pmid)):
+                    continue
+                if Path(filename).name == filename and filename.lower().endswith(".pdf"):
+                    candidates.update((d / filename).resolve() for d in directories if (d / filename).is_file())
+        finally:
+            wb.close()
+    if len(candidates) > 1:
+        raise ValueError(f"Ambiguous PDF source for {study_id}: {len(candidates)} candidates")
+    if candidates:
+        return "PDF_FALLBACK", str(candidates.pop()), None
+
     pmcid = None
     if pmid:
         try:
@@ -270,70 +321,7 @@ def check_source_availability(pmid: Optional[str], project: str, study_id: str) 
             pmcid = None
 
     if pmcid:
-        return ("PMC_XML", pmcid, f"https://www.ncbi.nlm.nih.gov/pmc/articles/{pmcid}/")
-
-    # Master Excel lookup fallback ha a study_id nincs a fájlnévben
-    master_excel_paths = [
-        os.path.join(WORKSPACE_DIR, "results", project, "fulltext_screening_master_325.xlsx"),
-        os.path.join(WORKSPACE_DIR, "results", "neonatal_antibiotics", "fulltext_screening_master_325.xlsx"),
-        os.path.join(WORKSPACE_DIR, "data", "fulltext_screening_master_325.xlsx"),
-    ]
-    for mep in master_excel_paths:
-        if os.path.exists(mep):
-            try:
-                import openpyxl
-                wb = openpyxl.load_workbook(mep, data_only=True)
-                ws = wb.active
-                clean_sid = study_id.lower().replace("_", " ").replace("-", " ")
-                for r in range(2, ws.max_row + 1):
-                    mid = str(ws.cell(row=r, column=1).value or "").strip()
-                    author = str(ws.cell(row=r, column=3).value or "").strip().lower()
-                    year = str(ws.cell(row=r, column=4).value or "").strip()
-                    fname = str(ws.cell(row=r, column=14).value or "").strip()
-                    p_mid = str(ws.cell(row=r, column=9).value or "").strip()
-                    
-                    matches = False
-                    if mid and (mid == study_id or f"study_{int(mid):03d}" == study_id.lower() or f"study_{mid}" == study_id.lower()):
-                        matches = True
-                    elif author and author in clean_sid:
-                        matches = True
-                    
-                    if matches:
-                        if not pmid and p_mid and p_mid != "None":
-                            pmid = p_mid
-                        if fname and fname.endswith(".pdf"):
-                            for sub in ["meta_antibiotics", project, ""]:
-                                cand = os.path.join(WORKSPACE_DIR, "data", "pdfs", sub, fname)
-                                if os.path.exists(cand):
-                                    return ("PDF_FALLBACK", cand, None)
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                pass
-
-    # Fallback helyi PDF keresése
-    candidate_paths = [
-        os.path.join(WORKSPACE_DIR, "projects", project, "pdfs", f"{study_id}.pdf"),
-        os.path.join(WORKSPACE_DIR, "data", "pdfs", project, f"{study_id}.pdf"),
-        os.path.join(WORKSPACE_DIR, "data", "pdfs", "meta_antibiotics", f"{study_id}.pdf"),
-        os.path.join(WORKSPACE_DIR, "data", "pdfs", f"{study_id}.pdf"),
-        os.path.join(WORKSPACE_DIR, project, f"{study_id}.pdf"),
-    ]
-
-    for p in candidate_paths:
-        if os.path.exists(p):
-            return ("PDF_FALLBACK", p, None)
-
-    # Keresés a projects/<project>/pdfs és data/pdfs almappáiban study_id alapján
-    search_dirs = [
-        os.path.join(WORKSPACE_DIR, "projects", project, "pdfs"),
-        os.path.join(WORKSPACE_DIR, "data", "pdfs"),
-    ]
-    for pdfs_dir in search_dirs:
-        if os.path.exists(pdfs_dir):
-            for root, _, files in os.walk(pdfs_dir):
-                for f in files:
-                    if (f.lower().startswith(study_id.lower()) or study_id.lower() in f.lower()) and f.endswith(".pdf"):
-                        return ("PDF_FALLBACK", os.path.join(root, f), None)
-
+        return "PMC_XML", pmcid, f"https://www.ncbi.nlm.nih.gov/pmc/articles/{pmcid}/"
     return ("MISSING", None, None)
 
 
@@ -368,9 +356,14 @@ def load_resolutions(project: str, study_id: str) -> Dict[str, Any]:
     if os.path.exists(res_file):
         try:
             with open(res_file, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"  ⚠️ Hiba a döntésnapló ({res_file}) betöltésekor: {e}")
+                data = json.load(f)
+            if (not isinstance(data, dict) or data.get("study_id") != study_id or data.get("project") != project
+                    or not isinstance(data.get("resolutions"), dict)
+                    or any(not isinstance(v, dict) for v in data["resolutions"].values())):
+                raise ValueError("Invalid resolution ledger")
+            return data
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Unreadable decision ledger {res_file}: {exc}") from exc
     return {"study_id": study_id, "project": project, "resolutions": {}}
 
 
@@ -380,7 +373,7 @@ def save_resolutions(project: str, study_id: str, resolutions_data: Dict[str, An
     os.makedirs(res_dir, exist_ok=True)
     res_file = os.path.join(res_dir, f"{study_id}.json")
     resolutions_data["last_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    with open(res_file, "w", encoding="utf-8") as f:
+    with atomic_text_writer(res_file) as f:
         json.dump(resolutions_data, f, indent=2, ensure_ascii=False)
     print(f"  💾 Döntésnapló frissítve: {res_file}")
 
@@ -397,10 +390,22 @@ def check_value_plausibility(variable_key: str, value: float, ranges: Dict[str, 
     return True, None
 
 
+def _quote_rects(doc, page_number, quote):
+    if type(page_number) is not int or not 1 <= page_number <= len(doc) or not quote:
+        return []
+    page = doc[page_number - 1]
+    normalize = lambda text: " ".join(text.casefold().split())
+    text = normalize(page.get_text())
+    if text.count(normalize(quote)) != 1:
+        return []
+    return page.search_for(quote)
+
+
 def annotate_pdf_with_highlights(
     pdf_path: str,
     output_pdf_path: str,
-    highlights: List[Dict[str, Any]]
+    highlights: List[Dict[str, Any]],
+    *, source_bytes: Optional[bytes] = None,
 ) -> int:
     """
     Vektoros PDF kiemelések hozzáadása PyMuPDF segítségével.
@@ -409,58 +414,52 @@ def annotate_pdf_with_highlights(
     try:
         import fitz
     except ImportError:
-        print("  ❌ PyMuPDF (fitz) nincs telepítve! Nem lehet annotált PDF-et létrehozni.")
-        return 0
+        raise RuntimeError("PyMuPDF is required for PDF annotation")
 
-    doc = fitz.open(pdf_path)
-    total_annotated = 0
+    with (fitz.open(pdf_path) if source_bytes is None else fitz.open(stream=source_bytes, filetype="pdf")) as doc:
+        total_annotated = 0
 
-    for item in highlights:
-        search_text = item.get("search_span")
-        page_num = item.get("page", 1) - 1
-        cat = item.get("category", "AMBIGUOUS_UNCONFIRMED")
-        color_rgb = COLOR_PALETTE.get(cat, COLOR_PALETTE["AMBIGUOUS_UNCONFIRMED"])["rgb"]
-        confidence = item.get("confidence", "HIGH")
-        var_name = item.get("variable_name", "")
-        extracted_val = item.get("extracted_value", "")
-        location_desc = item.get("location", "")
+        for item in highlights:
+            search_text = item.get("search_span")
+            page_num = item.get("page", 1) - 1
+            cat = item.get("category", "AMBIGUOUS_UNCONFIRMED")
+            color_rgb = COLOR_PALETTE.get(cat, COLOR_PALETTE["AMBIGUOUS_UNCONFIRMED"])["rgb"]
+            confidence = item.get("confidence", "HIGH")
+            var_name = item.get("variable_name", "")
+            extracted_val = item.get("extracted_value", "")
+            location_desc = item.get("location", "")
 
-        if page_num < 0 or page_num >= len(doc):
-            continue
+            if page_num < 0 or page_num >= len(doc):
+                continue
 
-        page = doc[page_num]
-        rects = page.search_for(search_text)
+            page = doc[page_num]
+            rects = _quote_rects(doc, page_num + 1, search_text)
+            if rects:
+                annot = page.add_highlight_annot(rects)
+                annot.set_colors(stroke=color_rgb)
+                note_content = (
+                    f"[{cat}] {var_name}\n"
+                    f"Extrahált érték: {extracted_val}\n"
+                    f"Konfidencia: {confidence}\n"
+                    f"Hely: {location_desc}\n"
+                    f"CTM Mező: {item.get('ctm_field', 'N/A')}"
+                )
+                annot.set_info(content=note_content, title="GP3 Extraction Engine")
+                annot.update()
+                total_annotated += 1
 
-        # Ha pontos szövegre nincs találat (pl. sortörés vagy szóköz eltérés), keresés kifejezés-darabokra
-        if not rects and " " in search_text:
-            words = search_text.split()
-            for chunk_size in (5, 4, 3, 2):
-                if len(words) >= chunk_size:
-                    for start in range(len(words) - chunk_size + 1):
-                        sub = " ".join(words[start : start + chunk_size])
-                        sub_rects = page.search_for(sub)
-                        if sub_rects:
-                            rects.extend(sub_rects)
-                    if rects:
-                        break
-
-        if rects:
-            annot = page.add_highlight_annot(rects)
-            annot.set_colors(stroke=color_rgb)
-            note_content = (
-                f"[{cat}] {var_name}\n"
-                f"Extrahált érték: {extracted_val}\n"
-                f"Konfidencia: {confidence}\n"
-                f"Hely: {location_desc}\n"
-                f"CTM Mező: {item.get('ctm_field', 'N/A')}"
-            )
-            annot.set_info(content=note_content, title="GP3 Extraction Engine")
-            annot.update()
-            total_annotated += 1
-
-    os.makedirs(os.path.dirname(output_pdf_path), exist_ok=True)
-    doc.save(output_pdf_path)
-    doc.close()
+        os.makedirs(os.path.dirname(os.path.abspath(output_pdf_path)), exist_ok=True)
+        import tempfile
+        pending = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(output_pdf_path)),
+                                             suffix=".pdf", delete=False) as temp:
+                pending = temp.name
+            doc.save(pending)
+            os.replace(pending, output_pdf_path)
+        finally:
+            if pending and os.path.exists(pending):
+                os.unlink(pending)
     return total_annotated
 
 
@@ -521,8 +520,17 @@ def run_highlight_pipeline(
     project: str,
     interactive: bool = True,
     auto_resolve: bool = False,
-    ingest_file: Optional[str] = None
+    ingest_file: Optional[str] = None,
+    require_reviewed: bool = False,
 ):
+    _check_identifiers(project, study_id)
+    studies_dir = Path(WORKSPACE_DIR) / "data" / "wiki" / project / "studies"
+    studies_dir.mkdir(parents=True, exist_ok=True)
+    with state_write_lock(str(studies_dir / (study_id + ".md"))):
+        return _run_highlights(study_id, project, interactive, auto_resolve, ingest_file, require_reviewed)
+
+
+def _run_highlights(study_id, project, interactive, auto_resolve, ingest_file, require_reviewed):
     print(BANNER)
     print(f"  Projekt:   {project}")
     print(f"  Tanulmány: {study_id}")
@@ -540,9 +548,6 @@ def run_highlight_pipeline(
             m = re.search(r"PMID[:\*\[\s]+(\d+)", content)
             if m:
                 pmid = m.group(1)
-    else:
-        print(f"  ℹ️ Dosszié nem létezik, sablon létrehozása: {dossier_path}")
-        dossier_path = create_dosszié(study_id, project, studies_dir)
 
     # 2. Forrás elérhetőség ellenőrzése
     source_type, source_path, source_url = check_source_availability(pmid, project, study_id)
@@ -554,202 +559,58 @@ def run_highlight_pipeline(
     else:
         print("     🔴 HIÁNYZÓ FORRÁS: Sem PMC XML, sem lokális PDF nem érhető el.")
         print("     Kézi bevitel szükséges a CTM Template v9 kitöltéséhez.")
-        return
+        return False
 
     # 3. Plauzitási határok és Döntésnapló betöltése
-    ranges = load_plausibility_ranges(project)
-    print(f"  ⚙️ Fiziológiai Plauzitási Szabályok: {len(ranges)} változó konfigurálva")
-    
     res_data = load_resolutions(project, study_id)
     saved_resolutions = res_data.get("resolutions", {})
     if saved_resolutions:
         print(f"  🧠 Korábbi Kutatói Döntésnapló: {len(saved_resolutions)} feloldott döntés betöltve")
 
     # 4. Tanulmány-specifikus adatkinyerési tételek összeállítása (CTM BoostR és PICO szerint)
-    highlights = []
     effective_ingest = ingest_file
     if not effective_ingest:
         auto_candidate = os.path.join(WORKSPACE_DIR, "data", "wiki", project, "studies", "_extractions", f"{study_id}.json")
         if os.path.exists(auto_candidate):
             effective_ingest = auto_candidate
 
-    if effective_ingest and os.path.exists(effective_ingest):
-        print(f"  📥 Strukturált LLM Kinyerés beolvasása: {effective_ingest}")
-        try:
-            with open(effective_ingest, "r", encoding="utf-8") as f:
-                llm_data = json.load(f)
-            validator = ExtractionResponseValidator(project)
-            v_res = validator.validate(llm_data)
-            if v_res["is_valid"]:
-                print(f"     ✅ BoostR Validáció SIKERES ({v_res['summary_stats']['total_extracted']} mező)")
-                highlights = v_res["highlights"]
-            else:
-                print(f"     ⚠️ BoostR Validáció végzetes hibát talált: {v_res['fatal_errors']}")
-                print(f"     Fallback minták alkalmazása...")
-        except Exception as e:
-            print(f"     ⚠️ Hiba a kinyerési JSON olvasásakor: {e}")
-
-    if not highlights:
-        # Fallback minta adatok (Ali 2024 esetén a Brain Dev. 2024;46(8):262-267 primer adatai):
-        highlights = [
-        {
-            "variable_name": "Gestational age (weeks)",
-            "category": "POPULATION_DEMO",
-            "search_span": "Gestational age (weeks), mean±SD  38.6 ± 1.4",
-            "extracted_value": "38.6 ± 1.4 weeks",
-            "num_val": 38.6,
-            "range_key": "gestational_age_weeks",
-            "ctm_field": "Baseline: GA_mean, GA_sd",
-            "page": 1,
-            "location": "Page 1, Table 1 (Row 1)",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Birth weight (grams)",
-            "category": "POPULATION_DEMO",
-            "search_span": "Birth weight (grams), mean±SD     3320 ± 510",
-            "extracted_value": "3320 ± 510 g",
-            "num_val": 3320.0,
-            "range_key": "birth_weight_g",
-            "ctm_field": "Baseline: BW_mean, BW_sd",
-            "page": 1,
-            "location": "Page 1, Table 1 (Row 2)",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Total Cohort Sample Size (N)",
-            "category": "POPULATION_DEMO",
-            "search_span": "Characteristic                   Total (N=153)",
-            "extracted_value": "N = 153",
-            "num_val": 153.0,
-            "ctm_field": "Baseline: N_total",
-            "page": 1,
-            "location": "Page 1, Table 1 Header",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Intervention / Clinical Protocol",
-            "category": "INTERVENTION_EXPOSURE",
-            "search_span": "target clinical protocol maintained for prespecified duration",
-            "extracted_value": "Active Protocol / Regimen",
-            "ctm_field": "Intervention: protocol_description",
-            "page": 1,
-            "location": "Page 1, Methods section",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Comparator / Control Protocol",
-            "category": "COMPARATOR_CONTROL",
-            "search_span": "Standard care comparator protocol",
-            "extracted_value": "Standard of Care Comparator",
-            "ctm_field": "Intervention: comparator_definition",
-            "page": 1,
-            "location": "Page 1, Methods section",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Unfavorable NDO at 24 Months",
-            "category": "OUTCOME_EVENTS",
-            "search_span": "Unfavorable NDO at 24 months     22 (39.3%)             10 (15.2%)             0.003",
-            "extracted_value": "Hyperglycemia: 22/56 (39.3%), Normoglycemia: 10/66 (15.2%)",
-            "ctm_field": "Dichotomous: events_E=22, total_E=56, events_C=10, total_C=66",
-            "page": 2,
-            "location": "Page 2, Table 2 (Row 2)",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Adjusted aOR for Unfavorable Outcome",
-            "category": "STAT_EFFECT_ESTIMATE",
-            "search_span": "Hyperglycemia duration (per hour) 5.20                        1.84 - 14.70    < 0.001",
-            "extracted_value": "aOR = 5.20 (95% CI 1.84 - 14.70, p < 0.001)",
-            "ctm_field": "Regression_coeff: aOR=5.20, CI_low=1.84, CI_high=14.70, p_val=0.001",
-            "page": 2,
-            "location": "Page 2, Table 3 (Row 1)",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Adjusted Covariates in Regression",
-            "category": "STAT_EFFECT_ESTIMATE",
-            "search_span": "Adjusted for initial Sarnat staging, inotropic support, and seizure occurrence",
-            "extracted_value": "initial Sarnat staging, inotropic support, seizure occurrence",
-            "ctm_field": "Regression_coeff: covariates_adjusted",
-            "page": 2,
-            "location": "Page 2, Table 3 Footnote",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        {
-            "variable_name": "Lost to Follow-up at 24 Months",
-            "category": "ROB_ATTRITION",
-            "search_span": "Lost to follow-up at 24 months: 14 infants (9.2%) did not complete neurodevelopmental examination",
-            "extracted_value": "14 infants (9.2%)",
-            "ctm_field": "Baseline: lost_to_follow_up",
-            "page": 2,
-            "location": "Page 2, Discrepancies and Attrition",
-            "confidence": "HIGH",
-            "status": "AUTO_ACCEPTED"
-        },
-        # Bizonytalan tételek (Discrepancy & Threshold Ambiguity):
-        {
-            "variable_name": "Primary Outcome: Mortality (Events Count)",
-            "category": "AMBIGUOUS_UNCONFIRMED",
-            "search_span": "Death before hospital discharge   12 (21.4%)             4 (6.1%)               0.035",
-            "extracted_value": "Table 2: 12/56 (21.4%) vs Text narrative: 14 total infants died",
-            "ctm_field": "Dichotomous: events_E (mortality)",
-            "page": 2,
-            "location": "Page 2, Table 2 Row 1 vs Text narrative",
-            "confidence": "LOW",
-            "ambiguity_type": "DISCREPANCY_CONFLICT",
-            "question": "A Table 2 per-protocol csoportértékét (12) vagy a teljes kohorsz szöveges halálozását (14) rögzítsük?",
-            "options": ["Table 2 érték: 12 (21.4% expozíciós csoportban)", "Szöveges érték: 14 (teljes kohorszban)"],
-            "res_key": "mortality_events_hyperglycemia",
-            "default_option": "12"
-        },
-        {
-            "variable_name": "Exposure Definition Threshold",
-            "category": "AMBIGUOUS_UNCONFIRMED",
-            "search_span": "Hyperglycemia was defined as glucose > 180 mg/dL (10.0 mmol/L), but marked severe hyperglycemia was defined as > 250 mg/dL",
-            "extracted_value": "Küszöb: >180 mg/dL vs >250 mg/dL",
-            "ctm_field": "Intervention: exposure_threshold_mg_dl",
-            "page": 2,
-            "location": "Page 2, Methods & Attrition Notes",
-            "confidence": "LOW",
-            "ambiguity_type": "DEFINITION_AMBIGUITY",
-            "question": "Az enyhe/mérsékelt (>180 mg/dL) vagy a súlyos (>250 mg/dL) küszöböt rögzítsük a CTM főtáblázatban?",
-            "options": [">180 mg/dL (10.0 mmol/L) - Standard küszöb", ">250 mg/dL (13.9 mmol/L) - Súlyos küszöb"],
-            "res_key": "hyperglycemia_threshold_definition",
-            "default_option": ">180 mg/dL"
-        }
-    ]
-
-    # Fiziológiai plauzitás ellenőrzése
-    for h in highlights:
-        num_val = h.get("num_val")
-        range_key = h.get("range_key")
-        if num_val is not None and range_key and range_key in ranges:
-            is_valid, msg = check_value_plausibility(range_key, num_val, ranges)
-            if not is_valid:
-                h["confidence"] = "LOW"
-                h["category"] = "AMBIGUOUS_UNCONFIRMED"
-                h["ambiguity_type"] = "OUT_OF_BOUNDS"
-                h["notes"] = msg
+    if not effective_ingest:
+        raise ValueError("A study-specific extraction JSON is required")
+    with open(effective_ingest, encoding="utf-8") as stream:
+        payload = json.load(stream)
+    if not isinstance(payload, dict) or payload.get("study_id") != study_id:
+        raise ValueError("Extraction study_id does not match the requested study")
+    if require_reviewed and payload.get("project") != project:
+        raise ValueError("Signed-off extraction requires the requested project identifier")
+    validated = ExtractionResponseValidator(project).validate(payload)
+    if not validated["is_valid"]:
+        raise ValueError("; ".join(validated["fatal_errors"]))
+    highlights = validated["highlights"]
 
     # Döntésnapló összevetése (Korábbi döntések érvényesítése)
+    source_bytes = Path(source_path).read_bytes() if source_type == "PDF_FALLBACK" else None
+    source_digest = hashlib.sha256(source_bytes).hexdigest() if source_bytes is not None else None
+    import fitz
+    from contextlib import nullcontext
+    with (fitz.open(stream=source_bytes, filetype="pdf") if source_digest else nullcontext(None)) as doc:
+        for item in highlights:
+            if doc is None or not _quote_rects(doc, item["page"], item["search_span"]):
+                item.update(confidence="LOW", status="REQUIRES_VERIFICATION",
+                            category="AMBIGUOUS_UNCONFIRMED")
+                item.setdefault("res_key", item["ctm_field"])
+                item.setdefault("question", "A szó szerinti PDF-forrás nem egyértelmű. Mi az ellenőrzött érték?")
+                item.setdefault("options", [])
     open_ambiguities = []
     for h in highlights:
         if h.get("confidence") == "LOW":
             res_key = h.get("res_key")
-            if res_key and res_key in saved_resolutions:
+            evidence = [project, study_id, source_digest, source_path, h["ctm_field"], h.get("page"),
+                        h["location"], h["search_span"], h["extracted_value"], h.get("options")]
+            h["evidence_sha256"] = hashlib.sha256(json.dumps(evidence, ensure_ascii=False).encode()).hexdigest()
+            if (source_digest and res_key and res_key in saved_resolutions
+                    and saved_resolutions[res_key].get("evidence_sha256") == h["evidence_sha256"]):
                 res_info = saved_resolutions[res_key]
                 h["confidence"] = "RESOLVED"
-                h["category"] = "OUTCOME_EVENTS" if "mortality" in res_key else "INTERVENTION_EXPOSURE"
                 h["extracted_value"] = res_info.get("resolved_value")
                 h["status"] = "RESOLVED (Döntésnaplóból betöltve)"
                 h["notes"] = f"Döntés rögzítve: {res_info.get('resolved_at')}"
@@ -778,50 +639,45 @@ def run_highlight_pipeline(
                 print(f"        ({opt_idx}) {opt}")
             
             # Döntés feloldása
-            if auto_resolve or not interactive:
-                # Automatikus alapértelmezett választás batch módban
-                chosen = item.get("default_option")
-                print(f"      → [AUTO-RESOLVE] Alapértelmezett elfogadva: {chosen}")
-            else:
-                try:
-                    resp = input(f"      Válassz opciót [1/2] vagy írj be egyéni értéket (Enter={item.get('default_option')}): ").strip()
-                    if resp == "1":
-                        chosen = item["options"][0]
-                    elif resp == "2":
-                        chosen = item["options"][1]
-                    elif resp:
-                        chosen = resp
-                    else:
-                        chosen = item.get("default_option")
-                except EOFError:
-                    chosen = item.get("default_option")
-            
+            if not interactive or auto_resolve:
+                print("      → Pending human review")
+                continue
+            try:
+                resp = input("      Válassz opciót vagy írj be értéket (Enter: függőben): ").strip()
+            except EOFError:
+                resp = ""
+            if not resp:
+                continue
+            options = item.get("options", [])
+            chosen = options[int(resp)-1] if resp.isdecimal() and 1 <= int(resp) <= len(options) else resp
+
             # Mentés az aktuális elembe és a döntésnaplóba
             res_key = item.get("res_key", item["variable_name"])
             saved_resolutions[res_key] = {
                 "variable_name": item["variable_name"],
                 "resolved_value": chosen,
+                "evidence_sha256": item["evidence_sha256"],
                 "location": item["location"],
                 "resolved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "status": "RESOLVED"
             }
             item["confidence"] = "RESOLVED"
-            item["category"] = "OUTCOME_EVENTS" if "mortality" in res_key else "INTERVENTION_EXPOSURE"
             item["extracted_value"] = chosen
             item["status"] = "RESOLVED (Kutatói döntés)"
 
         # Döntésnapló perzisztálása
         res_data["resolutions"] = saved_resolutions
-        save_resolutions(project, study_id, res_data)
+        if any(item.get("confidence") == "RESOLVED" for item in open_ambiguities):
+            save_resolutions(project, study_id, res_data)
         print("═" * 74)
 
     # 6. Natív PDF Annotáció (PyMuPDF)
     annotated_pdf_dir = os.path.join(studies_dir, "annotated_pdfs")
     annotated_pdf_path = os.path.join(annotated_pdf_dir, f"{study_id}_annotated.pdf")
     
-    if source_type in ("PDF_FALLBACK", "PMC_XML") and source_path and os.path.exists(source_path):
+    if source_type == "PDF_FALLBACK":
         print(f"\n  🎨 PDF Vektoros Színkiemelések hozzáadása ({source_path})...")
-        num_annots = annotate_pdf_with_highlights(source_path, annotated_pdf_path, highlights)
+        num_annots = annotate_pdf_with_highlights(source_path, annotated_pdf_path, highlights, source_bytes=source_bytes)
         pdf_size_bytes = os.path.getsize(annotated_pdf_path)
         print(f"  ✅ Vektoros Annotált PDF elkészült:")
         print(f"     Elérési út: {annotated_pdf_path}")
@@ -829,6 +685,9 @@ def run_highlight_pipeline(
         print(f"     Annotációk száma: {num_annots} db (6+1 színskála)")
     else:
         print(f"  ⚠️ PDF forrás nem áll rendelkezésre a fizikai annotáláshoz.")
+
+    if not os.path.exists(dossier_path):
+        dossier_path = create_dosszié(study_id, project, studies_dir)
 
     # 7. Markdown Dosszié Section 8 frissítése
     prov_log_md = generate_provenance_log_markdown(highlights, source_type, source_path or source_url, project=project)
@@ -845,15 +704,20 @@ def run_highlight_pipeline(
         else:
             dossier_content = dossier_content.rstrip() + "\n\n---\n\n" + prov_log_md + "\n"
 
-        with open(dossier_path, "w", encoding="utf-8") as f:
+        with atomic_text_writer(dossier_path) as f:
             f.write(dossier_content)
         print(f"\n  📝 Markdown Dosszié frissítve a Provenance Log-gal: {dossier_path}")
 
-    print("\n  ✅ GP3 HIGHLIGHT ÉS PROVENANCE WORKFLOW SIKERESEN LEFUTOTT.")
+    pending = sum(h["status"] == "REQUIRES_VERIFICATION" for h in highlights)
+    print(f"\n  Provenance log saved. Pending human review: {pending}.")
     print("═" * 74)
+    if require_reviewed and pending:
+        raise ValueError(f"{pending} extraction field(s) pending review; see dossier")
+    return True
 
 
 def create_dosszié(study_id: str, project: str, output_dir: str) -> str:
+    _check_identifiers(project, study_id)
     os.makedirs(output_dir, exist_ok=True)
     output_path = os.path.join(output_dir, f"{study_id}.md")
     
@@ -881,12 +745,15 @@ def main():
     parser.add_argument("--study", required=True, help="Study azonosító (pl. Ali_2024)")
     parser.add_argument("--project", required=True, help="Projekt slug (pl. meta_hyperglycaemia)")
     parser.add_argument("--highlight", action="store_true", help="Színkódolt PDF annotáció és Provenance Log generálás")
-    parser.add_argument("--auto-resolve", action="store_true", help="Alapértelmezett feloldás a bizonytalanságoknál (nem interaktív)")
+    parser.add_argument("--auto-resolve", action="store_true", help="Nem interaktív mód; csak azonos forráshoz mentett emberi döntés alkalmazható")
     parser.add_argument("--non-interactive", action="store_true", help="Nem interaktív futtatás")
     parser.add_argument("--generate-prompt", action="store_true", help="Template-alapú LLM prompt generálása az Excel sablonból")
     parser.add_argument("--output-prompt", default=None, help="Mentési útvonal a generált promptnak (.md)")
     parser.add_argument("--ingest-extraction", default=None, help="JSON kinyerési fájl betöltése és validálása a kiemeléshez")
+    parser.add_argument("--require-reviewed", action="store_true", help="Exit with failure if the provenance log has unresolved fields")
     args = parser.parse_args()
+    if (args.ingest_extraction or args.require_reviewed) and (not args.highlight or args.generate_prompt):
+        parser.error("Extraction ingest and review require --highlight mode")
 
     if args.generate_prompt:
         print(BANNER)
@@ -925,13 +792,15 @@ def main():
         return
 
     if args.highlight:
-        run_highlight_pipeline(
-            study_id=args.study,
-            project=args.project,
-            interactive=not (args.non_interactive or args.auto_resolve),
-            auto_resolve=args.auto_resolve,
-            ingest_file=args.ingest_extraction
-        )
+        try:
+            completed = run_highlight_pipeline(
+                args.study, args.project, interactive=not (args.non_interactive or args.auto_resolve),
+                auto_resolve=args.auto_resolve, ingest_file=args.ingest_extraction,
+                require_reviewed=args.require_reviewed)
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"Extraction failed: {exc}\n")
+        if not completed:
+            parser.exit(1, "Full text unavailable\n")
     else:
         print(BANNER)
         output_dir = os.path.join(WORKSPACE_DIR, "data", "wiki", args.project, "studies")

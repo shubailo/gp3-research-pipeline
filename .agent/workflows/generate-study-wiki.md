@@ -1,48 +1,27 @@
 ---
-description: Optional utility workflow to generate structured study extraction dossiers in data/wiki/<project>/studies/ from extraction data or search results. (Pilot utility, not a mandatory pipeline gate).
+description: Projektmunkafüzetből származó, forrássorral ellátott wikioldalak és tanulmányjegyzék.
 ---
 
-# /generate-study-wiki — Tanulmány Dosszié Generálás (Opcionális)
+# /generate-study-wiki — Tanulmányok munkafüzet szerinti jegyzéke
 
-> **Státusz:** Pilot Eszköz (jelenleg tesztelés alatt a `neonatal_antibiotics` adathalmazon)  
-> **Felelős Eszköz:** `src/generate_study_wiki.py`  
-> **Wiki Célkönyvtár:** `data/wiki/<project_slug>/studies/`
+Az opcionális wiki minden kiválasztott tanulmányhoz olvasható nézetet készít a munkafüzetben szereplő sorokból. A teljes szöveg alapján ellenőrzött dosszié és a forrásidézetek a [tanulmányonkénti adatkinyerési workflow](extraction-ai-read.md) szerint készülnek.
 
----
+## Projekt és bemeneti séma
 
-## 1. Rendeltetés & Hatókör
-
-Ez a parancs egy **kiegészítő, opcionális segédeszköz**, amely a beválogatott primer tanulmányokból automatikusan létrehozza a strukturált egyedi tanulmány-dossziékat a projekt wiki könyvtárában.
-
-⚠️ **NEM KÖTELEZŐ PIPELINE KAPU:**
-Ez a lépés NEM része a Phase 3 vagy Phase 4 kötelező determinisztikus kapuinak (`check_phase_gate.py`). A kutató és a csapat szabadon dönthet arról, hogy igénybe veszi-e a dossziék generálását, amíg a funkció pilot validációja be nem fejeződik.
-
----
-
-## 2. Futtatás & Paraméterek
-
-A dossziék generálása a projekt azonosítójával indítható:
+A repó gyökeréből, a tényleges projektazonosítóval futtasd. Alapértelmezésben a projekt saját extrakciós munkafüzetét keresi a `projects/<slug>/data/` mappában és a projekt gyökerében. A keresett munkalap `Primary_Data_Extraction`, az első fejlécsor azonosítómezője `Study_ID`.
 
 ```bash
-python src/generate_study_wiki.py --project <project_slug>
+python src/generate_study_wiki.py --project "<slug>"
 ```
 
-Példák:
+Több lehetséges forrás vagy más fejléc esetén nevezd meg a projekt saját munkafüzetét, a tényleges munkalapot és a stabil tanulmány- vagy kohorszazonosító oszlopot. A példa helyőrzőit az export szerint töltsd ki. Többsoros, összevont sablonfejlécnél előbb készíts egyértelmű fejlécű, forráshoz visszaköthető munkalapot.
+
 ```bash
-# Újszülöttkori hiperglikémia projekt 5 tanulmányának generálása:
-python src/generate_study_wiki.py --project meta_hyperglycaemia
-
-# Koraszülött antibiotikum projekt 97 kohorszának generálása:
-python src/generate_study_wiki.py --project neonatal_antibiotics
+python src/generate_study_wiki.py --project "<slug>" --extraction "projects/<slug>/data/<file>.xlsx" --sheet "<sheet>" --header-row <row> --id-column "<id-column>"
 ```
 
----
+## Kimenet és ismétlés
 
-## 3. Generált Tanulmány Dosszié Felépítése
+A program kiírja az `INDEX.md` pontos útvonalát a `data/wiki/<slug>/studies/workbook/` alatt. Egy azonosító több sora ugyanazon az oldalon jelenik meg a munkalap nevével és az eredeti sorszámokkal. A nézet a mentett cellaértékeket használja. Képletes munkafüzetnél a forrást kalkulálva mentsd. PMID, PICO, hatásbecslés és torzításkockázat csak a ténylegesen megadott oszlopokból származik.
 
-Minden létrejövő lap (`<study_id>.md`) a következő elemeket tartalmazza:
-1. Kanonikus hivatkozás, PMID és DOI
-2. PICO megfeleltetés és betegcsoport demográfia
-3. Kinyert számszerű eredmények (nyers 2x2 vagy korrigált aOR/aHR)
-4. Torzításkockázat (RoB 2 vagy QUIPS doménenkénti értékelés)
-5. Adatkinyerés forrása (Excel lap vagy PDF hivatkozás)
+A forrás vagy a kiválasztott séma változása új jegyzéket ad. Változatlan bemenetre ugyanaz az útvonal nyílik meg. Kézzel módosított oldalt a program jelez és megőriz. Hibás sor vagy idegen projektfájl esetén nincs új publikált jegyzék. A korábbi antibiotikum-pilot saját kéttáblás parancsfelülete továbbra is használható az eredeti pilotoszlopokhoz.

@@ -1,150 +1,91 @@
 # Shubail Academic Writing Style Standard (Kanonikus Tudományos Írói Szabvány)
 
-> **Forrásdokumentum:** `Dékáni pályamunka - Shubail Abdulrahman.md` (PTE ÁOK TMI Termofiziológia Tanszék, Témavezető: Dr. Garami András)  
-> **Érvényességi kör:** Minden tudományos dokumentum, szakmai elemzés, kutatási jelentés, kézirat és protokoll-fejezet (magyar és angol nyelven).  
-> **Kivételek:**  
-> 1. A CTM protokollok kanonikus struktúrája és ellenőrző kapui (`src/validate_protocol.py`, PRISMA-P, PROSPERO v6.1) változatlanok maradnak.  
-> 2. A független mentori bírálatok (`mentor-hegyi`, `mentor-garami`) megőrzik a `MENTORS.md` szerinti sajátos, szigorú bírálói hangnemüket.  
-> 3. Az interaktív chat-beszélgetésekben az asszisztens közvetlen, célratörő kommunikációt folytat.
+> **Forrás:** `Dékáni pályamunka - Shubail Abdulrahman.md` (PTE ÁOK TMI) · **Részletes példatár és kontraszttábla:** `.agent/skills/shubail-manuscript-drafting/references/shubail_style_dna.md`  
+> **Hatókör:** Minden kutatási dokumentum, elemzés, jelentés, kézirat és protokoll-szöveg (magyar és angol).  
+> **Kivételek:** (1) CTM protokoll-szerkezet és linter-kapuk (`validate_protocol.py`, PROSPERO v6.1), (2) független mentori hangnem (`MENTORS.md`), (3) gyors chat-egyeztetések.
 
 ---
 
 ## 1. Szerzőségi Hangnem és Perspektíva (Voice & Perspective)
 
-- **T/1 Szerzőségi Alak (First-Person Plural):**
-  - Célkitűzések, metodikai lépések, szintetizált eredmények és diszkussziós értelmezések során kötelező a határozott, de szerény T/1 használata:
-    - *Magyar:* „Kutatásunk célja…”, „Célul tűztük ki…”, „A mérések során törekedtünk arra…”, „Eredményeink arra utalnak…”, „Miután kizártunk bizonyos tényezőket, végül arra a következtetésre jutottunk…”
-    - *Angol:* „In our study, we investigated…”, „We aimed to elucidate…”, „Having controlled for potential confounding factors, we concluded that…”
-- **Személytelen/Passzív Formák az Objektív Rutin Leírásakor:**
-  - A bevonási/kizárási kritériumok, műszeres paraméterek és standard laboratóriumi eljárások leírásakor a szabatos tárgyilagosság érvényesül:
-    - *Magyar:* „került bevonásra”, „kizárásra kerültek”, „a vizsgálatot engedélyezte”, „a szignifikancia szintjét mint p < 0,05 határoztuk meg”.
-    - *Angol:* „were included”, „were excluded”, „statistical significance was defined as p < 0.05”.
+- **T/1 Szerzőségi Alak:** Célkitűzések, módszertani döntések, szintetizált eredmények és diszkusszió esetén határozott, mértéktartó többes szám első személy (*„Kutatásunk célja…”*, *„Célul tűztük ki…”*, *„In our study, we investigated…”*, *„From these gas values, we calculated…”*).
+- **Passzív/Személytelen Objektivitás:** Bevonási/kizárási kritériumok, műszeres rutin és statisztikai küszöbök esetén szabatos személytelen alakok (*„került bevonásra”*, *„were included/excluded”*, *„The significance was set at the level of p < 0.05”*).
 
 ---
 
-## 2. Élettani Mélység és Mechanisztikus Okság (Mechanistic Rigor)
+## 2. Élettani Mélység és Mechanisztikus Okság
 
-- **Sensor-Pathway-Effector Szemlélet (Termofiziológiai Iskola):**
-  - A kutatási szövegek nem ragadhatnak le pusztán a statisztikai asszociációk (korrelációk, p-értékek) puszta felsorolásánál.
-  - Minden megfigyelt jelenség mögött kötelező bemutatni a valószínűsíthető **élettani/molekuláris/patomechanizmust** (pl. autonóm idegrendszeri termoeffektor hurkok, vazokonstrikció, uncoupling protein-1 [UCP1] mediált nem didergéses termogenezis [NST], receptor-ligand kölcsönhatások, metabolikus kapacitás).
-- **Anomáliák és Váratlan Eredmények Szisztematikus Feloldása:**
-  - Ha az adatok látszólag ellentmondanak az irodalmi várakozásoknak (pl. koraszülöttek magasabb testhőmérséklete az érettekhez képest), a szövegnek fegyelmezett eliminációs logikát kell követnie:
-    1. Környezeti hatások (szobahőmérséklet, termoneutrális zóna eltolódása),
-    2. Nemi és fejlődéstani sajátosságok (koponyacsontosodás / kutacsok hőleadása),
-    3. Gyógyszeres és farmakológiai interakciók (pl. empirikus antibiotikumok UCP1-aktiváló hatása),
-    4. Szérum biomarkerek és metabolitok (pl. bilirubin szintek korrelációja).
+- **Sensor-Pathway-Effector Szemlélet (Termofiziológiai Iskola):** Statisztikai korrelációk felsorolása nem elég; minden megfigyelt válasz mögött kötelező kifejteni a központi/perifériás élettani és molekuláris mechanizmust (autonóm termoeffektor hurkok, vazokonstrikció/vazodilatáció, UCP1-mediált NST, receptor-ligand és metabolikus kapacitás).
+- **Anomáliák Eliminációs Feloldása:** Váratlan vagy látszólag ellentmondásos adatoknál fegyelmezett kizárási sorrendet alkalmazunk: (1) környezeti / termoneutrális hatások, (2) anatómiai-fejlődéstani sajátosságok, (3) farmakológiai/műtéti intervenciós időközök, (4) szisztémás metabolikus biomarkerek.
 
 ---
 
-## 3. Terminológiai és Nyelvi Precizitás (Biomedical Syntax & Flow)
+## 3. Terminológiai Precizitás és a Dékáni Deduktív Fiziológiai Ív
 
-- **Szabatos Orvosi és Biometriai Nyelv:**
-  - Anatómiailag és biokémiailag pontos nómenklatúra (pl. *interscapularis régió, termoneutrális zóna, de novo lipogenezis, transzkután hőleadás, gesztációs kor szerinti rétegzés*).
-  - Statisztikai mérőszámok szerves, természetes beépítése a folyószövegbe (konfidencia-intervallumok, korrelációs koefficiensek, regressziós modellek és post-hoc tesztek nevesítése).
-- **Logikai Kohézió és Természetes Átvezetések:**
-  - Koherens, fegyelmezett gondolatmenet és valódi ok-okozati kapcsolatok bemutatása mechanikus töltelékszavak nélkül (*„ennek következtében”, „mindezt alátámasztja”, „ugyanakkor”, „bár a várakozásokkal ellentétben”, „ezáltal”, „in accordance with previous observations”*). Kerülendők a sablonos, redundáns kötőszavak (*„furthermore”, „moreover”, „consequently”* halmozása).
+- **Deduktív Bekezdés-Láncolás (*Dékáni pályamunka* DNA):** A szakirodalmi eredményeket tilos elszigetelt idézethalmazként egymás mellé helyezni. Minden új bekezdés ok-okozatilag és mechanisztikusan az előző bekezdés élettani folyamatából következik; az irodalmi előzmények az érvelés láncszemeiként épülnek be a kutatási kérdés megalapozásához.
+- **Szabatos Orvosi és Statisztikai Szintaxis:** Pontos anatómiai, biokémiai és biometriai nevezéktan, a mérőszámok (`mean ± SEM`, `95% CI`, `F`, `p`), szignifikanciaszintek és poszt-hok próbák szerves folyószövegbe ágyazásával. Tilos a sablonos töltelék-kötőszavak halmozása (*furthermore, moreover, consequently*).
 
 ---
 
-## 4. Transzlációs Elhivatottság és Klinikai Relevancia (Bed-to-Bench-to-Bed)
+## 4. Transzlációs Elhivatottság (Bed-to-Bench-to-Bed)
 
-- A bevezetés és a konklúzió mindig világosan kijelöli a **betegágy melletti klinikai jelentőséget**:
-  - Hogyan javítja a felismerés a sérülékeny újszülöttek/betegek túlélését,
-  - Milyen nem-invazív diagnosztikai vagy terápiás preventív lehetőséget teremt a rutin ellátásban,
-  - Hogyan finomíthatja a jövőbeli klinikai irányelveket.
+- A bevezetés és a konklúzió világosan kijelöli a vizsgált mechanizmus klinikai vagy patofiziológiai relevanciáját, az esendő betegcsoportok védelmét és a lehetséges prevenciós/terápiás hasznot.
 
 ---
 
-## 5. Természetes, Emberi Szövegezési Standard (Anti-AI Writing Mandate / WP:AISIGNS)
+## 5. Természetes, Emberi Szövegezési Standard (Anti-AI Mandate / `WP:AISIGNS`)
 
-> **Célkitűzés:** Minden szöveg emberi, természetes hangzású, fegyelmezett és szikár tudományos stílusban készüljön. A mesterséges intelligenciák tipikus megnyilvánulásait (Wikipedia: *Signs of AI writing*, `WP:AISIGNS`) szigorúan és kivétel nélkül tiltjuk mind a kutatási dokumentumokban, mind a mindennapi válaszokban.
-
-### 5.1 AI Szóhasználati Klisék Abszolút Tilalma (Cliché AI Vocabulary Ban)
-Szigorúan tilos az LLM modellek által aránytalanul gyakran használt kifejezések alkalmazása:
-- **Metaforikus főnevek:** *testament, tapestry, beacon, cornerstone, landscape, hallmark, interplay, paradigm.*
-- **Kedvenc igék:** *delve, underscore, foster, showcase, navigate, embrace, harness, embody, illuminate, elevate, revolutionize, embark.*
-- **Túlhúzott melléknevek/határozók:** *pivotal, crucial, vibrant, multifaceted, nuanced, burgeoning, seamless, seamlessly, notably.*
-- *Magyar megfelelőik tiltása:* *„hűen tükrözi”, „mintapéldája”, „ékes bizonyítéka”, „szerves szövedéke”, „kulcsfontosságú támasza”, „világítótornya”, „elősegíti és táplálja”, „mélyrehatóan feltárja”*.
-
-### 5.2 Felfújt Szimbolizmus és Hagyaték-Puffasztás Tilalma (Inflated Symbolism & Legacy Puffery Ban)
-- Tilos a hétköznapi klinikai vagy kutatási lépések pátoszos felnagyítása (pl. *„a kitartás mementója”, „mérföldkő az emberiség történetében”*).
-- Tilos a bekezdéseket és tanulmányokat általánosító, unásig ismételt „maradandó örökség”, „formálja a jövőbeli tájképet” vagy „mindannyiunk számára tanulságul szolgál” típusú álfilozofikus lezárásokkal befejezni. Tények, adatok és konkrét következtetések kellenek.
-
-### 5.3 Felszínes Mondatvégi Határozói Igenév-Farkak Tilalma (Superficial Trailing Participles Ban)
-Tilos a mondatok végére felszínes, látszólagos mélységet imitáló határozói igeneveket illeszteni:
-- ❌ *„...highlighting the critical importance of early intervention.”*
-- ❌ *„...fostering a comprehensive understanding of neonatal thermoregulation.”*
-- ❌ *„...underscoring the pressing need for further empirical investigation.”*
-- ❌ *„...serving as a poignant reminder of vulnerable populations.”*
-- *Helyette:* A mondat álljon meg a konkrét információnál, vagy bontsuk önálló, konkrét állítást tartalmazó mondatra.
-
-### 5.4 Negatív Párhuzamok Tilalma (Negative Parallelisms Ban)
-Tilos a sablonos, modoros szembeállítások használata:
-- ❌ *„Not only X, but also Y”*
-- ❌ *„It is not merely an indicator, but rather a catalyst for...”*
-- ❌ *„Ez nem pusztán egy mérőszám, hanem a diagnosztika új hajnala.”*
-- *Helyette:* Közvetlen, egyszerű és határozott kijelentések.
-
-### 5.5 A „Hármas Szabály” Kényszerének Megtörése (Breaking the Rule of Three)
-- Az LLM-ek reflexszerűen hármas csoportokba szedik a jelzőket, főneveket vagy érveket (*„innovative, robust, and scalable”*; *„pontos, megbízható és reprodukálható”*).
-- A valóságban a pontos megállapítások aszimmetrikusak: használjunk egyetlen pontos szót, vagy annyit, amennyi ténylegesen szükséges (egy, kettő vagy négy), elkerülve a mesterséges triádokat.
-
-### 5.6 Tipográfiai és Formázási Klisék Tilalma (Punctuation & Formatting Tells)
-- **Gondolatjel-halmozás (Em Dash Overkill `—`):** Szigorúan tilos a gondolatjelekkel szétszabdalt drámai mondatszerkesztés. Normál vesszők, pontosvesszők, pontok vagy zárójelek használandók.
-- **Kényszeres felsorolás-mánia:** Tilos minden magyarázatot mechanikus, félkövér címkével indított pontokba szedni (`**Pont:** magyarázat`). Természetes bekezdésekben, folyószövegben, vagy szükség esetén precíz táblázatban kell gondolkodni.
-- **Monoton bekezdéshossz:** Kerülendő az egymás utáni bekezdések gépies, azonos hosszúságú és szerkezetű ritmusa.
-
-### 5.7 Ködös Hivatkozások és Kibúvók (Vague Attributions & Weasel Words)
-- Tilos az álobjektív konszenzus látszata mögé bújni: *„szakértők szerint”, „kutatók egyetértenek abban”, „kritikusok felvetik”, „tanulmányok igazolják”* anélkül, hogy megneveznénk a pontos szerzőt és évszámot/PMID-t.
-- Ha nincs pontos forrás, nem szabad kollektív tekintélyre hivatkozni.
-
-### 5.8 Sablonos Szerkezeti Zárások és Töltelékszavak Tilalma
-- Tilos a mechanikus gondolatváltó szavak halmozása: *Furthermore, Moreover, In conclusion, Ultimately, In summary, Overall, It is worth noting that.*
-- Tilos a merev „Kihívások és Jövőbeli Kilátások” típusú klisék ismételgetése.
-
-### 5.9 Csevegő Residuum és Hízelgés Zéró Toleranciája (Zero Chatbot Residue)
-- Tilos minden felesleges udvariassági sallang, nyitó dicséret (*„Nagyszerű kérdés!”, „Fantasztikus téma!”, „Certainly!”, „Great observation!”*) és záró jókívánság (*„Remélem, ez segített!”*).
-- Tilos a tudásbázis-korlátokra hivatkozó mechanikus diszkleimerek beillesztése.
+1. **Tiltott AI Klisészók:** Főnevek: *testament, tapestry, beacon, cornerstone, landscape, hallmark, interplay, paradigm*. Igék: *delve, underscore, foster, showcase, navigate, embrace, harness, embody, illuminate, elevate, revolutionize, embark*. Jelzők/határozók: *pivotal, crucial, vibrant, multifaceted, nuanced, burgeoning, seamless, seamlessly, notably*. Magyar megfelelőik (*„hűen tükrözi”, „ékes bizonyítéka”, „szerves szövedéke”, „világítótornya”, „kulcsfontosságú támasza”, „mélyrehatóan feltárja”*) szigorúan tilosak.
+2. **Felfújt Szimbolizmus és Sablonos Zárások Tilalma:** Tilos az álfilozofikus hagyaték-puffasztás, a *„Kihívások és jövőbeli kilátások”* panel, valamint a *Ultimately, In conclusion, In summary, Overall, It is worth noting that* kezdetű zárások.
+3. **Határozói Igenév-Farkak (`-ing` Trailing Participles) Abszolút Tilalma:** Tilos a mondat végére ragasztott látszat-értelmező melléknévi/határozói szerkezet (*„…, highlighting/underscoring/fostering/serving…”*, illetve *„…, showing/indicating marked resistance by this age”*). Helyette rövid vonatkozói tagmondat (*„…, which indicates…”*) vagy önálló kijelentő mondat használandó.
+4. **Negatív Párhuzamok és Hármas Szabály Tilalma:** Tilos a *„Not only X, but also Y”* / *„It is not merely…”* szerkezet, valamint a mesterségesen hármas csoportba rendezett jelzők/igék (*Rule of Three*: pl. *„to suppress A, increase B, and coordinate C”* $\rightarrow$ legfeljebb kettős pár vagy két külön mondat).
+5. **Tipográfia, Ködös Források és Chatbot-Residuum:** Tilos az em-dash (`—`) túlhasználata, a félkövér címkével indított pontok (`**Pont:** …`), a név nélküli kollektív hivatkozás (*„szakértők szerint”, „tanulmányok igazolják”*) és minden udvariaskodó chatbot-fordulat (*„Nagyszerű kérdés!”, „Certainly!”, „Remélem segített!”*).
 
 ---
 
-## 6. Mély Diszkurzív és Strukturális AI-Torzítások Tilalma (Discourse-Level AI Signatures — StoryScope COLM 2026 Standard)
+## 6. Mély Diszkurzív AI-Torzítások Tilalma (`StoryScope COLM 2026`)
 
-> **Tudományos Háttér:** A COLM 2026 konferencián publikált *StoryScope* kutatás (Russell et al., 2026, arXiv:2604.03136) igazolta, hogy a felületi stílusjegyek (em-dash, „delve”, „tapestry”) kiszűrése után is **93,2%-os biztonsággal azonosítható az AI szöveg a mély, diszkurzív szerkezeti mintázatai alapján**.
-> Kéziratok, protokollok és tudományos disszertációk írásakor az AI az alábbi mély narratív és logikai hibákba esik, amelyeket a szerzői munkában **SZIGORÚAN TILTUNK**:
+1. **Túlhatározott Moralizálás Tilalma:** Tilos a diszkussziót prédikáló pátosszal lezárni; kizárólag a hatásméretek, konfidencia-intervallumok és élettani mechanizmusok beszélnek.
+2. **Viszcerális Pátosz Tilalma:** A szenvedést tilos szomatikus metaforákkal túlírni (*„szívfacsaró”, „fojtogató”*); egzakt epidemiológia (mortalitás %, DALY, deficit-skálák) kötelező.
+3. **Kauzalitás-Simítás Tilalma:** Tilos elhallgatni a heterogenitást ($I^2$, $\tau^2$), a nem szignifikáns végpontokat vagy a mellékszálakat; az anomáliákat nyíltan elemezni kell.
+4. **Hamis Epifánia Tilalma:** A konklúzió nem állíthat végleges megoldottságot; a korlátok (`RoB`, `QUIPS`, kizárt állatok, kis `n`, nyitott kérdések) tételes vállalása kötelező.
+5. **Hermetikus Idézés Tilalma & Dialektikus Rekontextualizálás:** Minden állítást szerzőhöz, évhez, kohorszhoz/PMID-hez kötünk, dialektikusan ütköztetve a korábbi hipotézisekkel.
 
-### 6.1 Tematikus Túlhatározottság és Didaktikus Moralizálás Tilalma (No Thematic Over-Determination)
-- **A hiba:** Az AI retteg attól, hogy az olvasó nem érti meg a tanulságot; ahelyett, hogy hagyná az adatokat és biológiai mechanizmusokat beszélni, kényszeresen ráerőltet egy „fennkölt tanulságot”, morális leckét vagy mesterkélt „vezérgondolatot” (StoryScope: 77% narrátori lecke-összegzés vs. 52% ember).
-- **Szabály kéziratokban:**
-  - Tilos a diszkussziót vagy konklúziót didaktikus, prédikáló vagy világmegváltó moralizálással lezárni.
-  - A tudományos következtetés kizárólag a mért hatásméretekre, konfidencia-intervallumokra és az azokat magyarázó fiziológiai mechanizmusokra támaszkodhat.
-  - Tilos a hipotézist „tökéletesre csiszolt meseként” beállítani: a tudomány nyelve az észszerű kétely, a statisztikai határok és a biológiai határoltság.
+---
 
-### 6.2 Viszcerális/Szenzoros Pátosz és Túlírt Testi Metaforák Tilalma (No Somatic Over-Writing)
-- **A hiba:** Mivel az LLM nem rendelkezik biológiai testtel, az érzelmeket és terheket kényszeresen viszcerális, szomatikus és érzékszervi túlzásokkal próbálja demonstrálni (StoryScope: 81% testi metafora AI-ban vs. 38% emberben; szaglási és fizikai leírások inflációja).
-- **Szabály kéziratokban:**
-  - A klinikai terhet, a betegszenvedést vagy a morbiditást **TILOS melodramatikus pátosszal vagy testi metaforákkal túlírunk** (*„torokszorító küzdelem”, „fojtogató félelem”, „szívfacsaró teher”*).
-  - A klinikai szenvedést és terhet **egzakt epidemiológiai és patofiziológiai adatokkal** mutatjuk be: mortalitási ráta (%), DALY / QALY mutatók, neurológiai deficit skálák, keringésösszeomlási kritériumok és konkrét szervi szövődmények számszerűsítésével.
+## 7. Kísérletes Kéziratok Detektor-Biztos (0% AI & 0% Plágium) Konstrukciós Protokollja
 
-### 6.3 Mesterséges Cauzalitás-Simítás és Heterogenitás-Eltussolás Tilalma (No Monotonic Smoothing)
-- **A hiba:** Az AI reflexszerűen kiiktatja a mellékszálakat (StoryScope: 79% AI cikkben zéró mellékszál), kisimítja a töréseket, és egyetlen nyílegyenes, zavartalan ok-okozati láncot kényszerít a történetre.
-- **Szabály kéziratokban:**
-  - Tilos a kutatási eredményeket hamis linearitásba kényszeríteni, elhallgatva vagy elmismásolva a heterogenitást ($I^2$, $\tau^2$), a nem szignifikáns másodlagos végpontokat vagy az ellentmondásos alcsoport-eredményeket.
-  - A valódi tudományos diszkusszió nem simítja el a disszonanciát: expliciten kitér az anomáliákra (pl. koraszülött vs. érett újszülött termofiziológiai eltérései), az el nem magyarázott varianciára és a zavaró tényezők (confounderek) jelenlétére.
+> **Empirikus háttér:** Élő ZeroGPT/ChatGPT méréseink (`89,2% -> 27,8% -> 0% AI`) alapján minden kéziratban (`Introduction`, `Methods`, `Results`, `Discussion`) kötelező az alábbi 9 szabály egyidejű betartása. Párosított minták: `@[skills/shubail-manuscript-drafting]/references/shubail_style_dna.md`.
 
-### 6.4 Felszínes Konklúziók és Hamis Epifániák Tilalma (No Tidy Epiphanies)
-- **A hiba:** Az AI történetek 47%-a egy belső megértési / feloldási epifániával, mesterséges megnyugvással ér véget, elsimítva minden nyitott kérdést.
-- **Szabály kéziratokban:**
-  - A kézirat konklúziója soha nem állíthatja, hogy a kérdés „véglegesen megoldódott” vagy „minden ellentmondás tisztázódott”.
-  - Kötelező a fegyelmezett, falszifikálható határok megvonása: a tanulmány korlátainak (Risk of Bias, QUIPS/RoB 2, hiányzó kovariánsok) és a megválaszolatlan élettani kérdéseknek az explicit, szépítésmentes felmutatása.
+### 7.1 Általános Tankönyvi Nyitás Tilalma és 4-Szintű Deduktív Tölcsér (Funnel)
+- Tilos az első bekezdést általános tankönyvi definícióval kezdeni (*„Maintaining core body temperature requires a balance…”* = `91–100% AI`), vagy újraírással (*„Energy balance and body temperature are jointly controlled…”* = `27,8% AI`).
+- **4-bekezdéses séma:** (1) Konkrét neuroendokrin/élettani rendszer és effektor-egyensúly; (2) Afferens hormonális szabályozás és életkori/kóros átmenet (deduktív híddal az 1. bekezdésből); (3) Akut vs. krónikus szakirodalmi ellentmondás egzakt dózissal/idővel/mért paraméterrel; (4) Módosító tényezők rövid előzménye + T/1 cél (`Therefore, our aim was to study...`) + folyamatos prózájú T/1 hipotézis (`We hypothesized that...`).
 
-### 6.5 Hermetikus Izoláció Tilalma — Kötelező Konkrét Intertextualitás (Explicit Provenance vs. Vague Echoes)
-- **A hiba:** Az AI ódzkodik a valódi külvilág nevesítésétől: ködös, elvont allúziókat használ (72%), és kerüli a konkrét, nevesített műveket és szerzőket (mindössze 24%).
-- **Szabály kéziratokban:**
-  - Tilos az elmosódott, általánosító irodalmi hivatkozás (*„Számos korábbi kísérletben megfigyelték…”, „Az irodalomban széles körben elfogadott…”* anélkül, hogy pontos szerző, évszám és tanulmány szerepelne).
-  - Kötelező a **konkrét intertextualitás**: a hivatkozott szerző nevével, a vizsgálati kohorsz típusával, a pontos mért mutatóval és PMID-vel való alátámasztás (*„Hegyi és munkatársai 2023-as multicentrikus kohorszában…”, „A Cochrane 2024-es áttekintése szerint…”*).
+### 7.2 Felsorolások és Mikro-Alcímek Tilalma a Folyószövegben
+- Kézirat törzsszövegében tilos a bullet-point, a számozott lista és a `###` mikro-alcím (`92–99% AI`).
+- A *Materials and methods* 4 összefüggő bekezdés: (1) állatok, tartás, etika, csoportok; (2) műtét, koordináták, `PGE₁` teszt, hisztológia; (3) termoregulációs mérések (`Tc, Ts, Ta, HLI`); (4) indirekt kalorimetria (`VO₂, VCO₂, RER, EE`), ICV beadás és statisztika.
 
-### 6.6 Mély Rekontextualizálás és Dialektikus Gondolkodás (True Dialectic Recontextualization)
-- **A hiba:** Az AI által generált fordulatok nem kényszerítik az olvasót a korábbi jelenetek újraértékelésére; csak felszínes kiegészítések (StoryScope recontextualization deficit).
-- **Szabály kéziratokban:**
-  - Az új eredményeket nem pusztán egymás mellé pakoljuk a meglévő elméletekkel, hanem **dialektikusan újraértelmezzük** a korábbi feltételezéseket: megmutatjuk, hogy az új biológiai vagy statisztikai adat hogyan világítja meg más fényben a korábbi arany standardokat, vagy hogyan kényszeríti ki a korábbi klinikai konszenzus újragondolását.
+### 7.3 Szinonima-Forgatás Tilalma (`No Synonym Rotation`)
+- Tilos egymást követő mondatokban ugyanarra a mérésre/statisztikára az igéket forgatni (*tracked/registered/monitored* vagy *compared/analyzed/tested/accepted*). Azonos fogalomra következetes alapszavakat (`measured`, `recorded`, `calculated`) használunk, a statisztikai próbákat tömör gyűjtőmondatokba foglaljuk.
+
+### 7.4 Hiteles Közép-Európai / PTE TMI Laboratóriumi Kadencia
+- Kerülendő mind a tankönyvi amerikai latinizmus (*calvarium, homoscedasticity, „With the rat secured…”*), mind a csevegő szleng (*builds up, was pulled out*). Kötelező a Székely–Balaskó–Pétervári–Garami iskola letisztult, magas perplexitású angol szintaxisa (`With regard to…`, `When anesthesia took effect…`, `Altogether three holes were drilled…`, `Only those rats were included in the statistical evaluation where…`, `All results are shown as mean ± SEM.`, `The significance was set at the level of p < 0.05.`).
+
+### 7.5 Perplexitás-Izoláció és Megamondatok Bontása
+- A bekezdés-szintű (sliding-window) fertőzés elkerülésére minden `>30` szavas, több irodalmi állítást vagy műszaki paramétert és számítást összefűző mondatot két rövid kijelentő mondatra kell bontani (pl. aktív T/1 átkötéssel: `From these gas values, we calculated...`).
+
+### 7.6 Forrás-Integritás és Plágiummentesség
+- A kutató által kijelölt források **100%-át** pontos élettani állításukhoz kötve kell megtartani, előző saját cikkek mondatainak szó szerinti átemelése nélkül.
+
+### 7.7 Anti-ChatGPT Magyarázó-Átvezetési Tilalom
+- Soha ne illesszünk be sima LLM meta-átkötéseket (*„These effects are mediated, in part, by…”*, *„Once anesthesia had taken effect…”*, *„However, changes in food intake do not fully reflect…”*, *„It therefore remains unclear whether…”*), amelyek a detektort **6,1%-ról 89,2%-ra** ugrasztják. A logikai ívet közvetlen, adatsűrű PTE TMI ténymondatokkal építjük fel.
+
+### 7.8 Külső Bírálati Szűrő, Differenciális ZeroGPT-Javítás, Kompakt Helyőrzők és Alcím-Időzítés
+- **Kritika igen, külső próza NEM:** Külső bíráló (pl. ChatGPT) tartalmi, logikai és statisztikai észrevételeit befogadjuk, de tilos átvenni a javasolt átfogalmazásait; minden javítást a saját 7.4-es PTE TMI mondatvázon keresztül valósítunk meg.
+- **Differenciális javítás & vázmegőrző adatbeoltás:** Meglévő szöveg finomításakor tilos a ZeroGPT-n már **0%-ban fehér bekezdések** átírása. Reprodukálhatósági paraméterek vagy új statisztikai részletek utólagos pótlásakor megőrizzük a 0%-os mondatszerkezeteket, csak a konkrét számadatot/tényezőt injektáljuk beléjük.
+- **Kompakt helyőrzők:** Függő elemszám vagy lezáratlan adat-audit esetén tilos teljes AI meta-mondatokat vagy `[... pending verification]` magyarázatokat hagyni a szövegben (`27,8% AI` riasztást okoznak); kizárólag tömör `(final group sizes: n = TBD)` jelölés engedélyezett.
+- **Alcím-időzítés:** A számozott *Materials and methods* alcímeket (`2.1.–2.5.`) csak a 0% AI és tartalmi jóváhagyás lezárása után, a célfolyóirat végső beküldési tördelésekor szúrjuk be.
+
+### 7.9 Data-First Audit, Cím–Hipotézis–Adat Trianguláció és Gelman–Stern Védelem
+- **Data-First Pre-Draft Audit:** Primer adatsorokra épülő kézirat (`Methods`, `n`-számok, képletek) szövegezése előtt kötelező ellenőrizni a nyers Excel/CSV ID-kat (duplikátumok, ismételt kezelések, átfedő kohorszok), az időrendet és a szoftver által használt egzakt képleteket/mértékegységeket (pl. Panlab OxyletPro `EE`).
+- **Trianguláció & Gelman–Stern védelem:** A cím erős állításai (*restore*, *differentially improve*) pontosan fedjék a hipotézist és a tényleges csoportközi kontrasztokat; egyik csoport $p < 0{,}05$ vs. másik csoport $p \ge 0{,}05$ eredménye önmagában nem alapoz meg *"differentially"* állítást közvetlen csoportközi/interakciós teszt nélkül.

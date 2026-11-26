@@ -6,11 +6,11 @@ description: Phase 1 workflow — Bed-to-Bench Hypothesis & Suffering Narrative.
 
 > **Fázis:** Phase 1 a Kanonikus 5-Fázisú Kutatási Folyamatban  
 > **Vezető Ágens:** `research-sage` (Principal Investigator & Lead Scientist)  
-> **Kanonikus Szabályzat:** [AGENTS.md 3.1. Fejezet (`research-sage`)](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/AGENTS.md)  
+> **Kanonikus Szabályzat:** [AGENTS.md 3.1. Fejezet (`research-sage`)](../../AGENTS.md)  
 > **Releváns Módszertani Wiki Fejezetek:**  
-> • [01. A Transzlációs Medicina Modellje](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/01_translational_medicine_model.md)  
-> • [02. Témaválasztás & A FINER Keretrendszer](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/02_topic_selection_finer.md)  
-> • [03. Klinikai Kérdés Keretrendszerek & Tanulmánytervezés](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/03_clinical_question_frameworks.md)
+> • [01. A Transzlációs Medicina Modellje](../../data/wiki/methodology/01_translational_medicine_model.md)  
+> • [02. Témaválasztás & A FINER Keretrendszer](../../data/wiki/methodology/02_topic_selection_finer.md)  
+> • [03. Klinikai Kérdés Keretrendszerek & Tanulmánytervezés](../../data/wiki/methodology/03_clinical_question_frameworks.md)
 
 ---
 
@@ -25,20 +25,22 @@ A Phase 1 feladata a klinikai probléma transzlációs hipotézissé formálása
 ## 2. Műveleti Sorrend (Operational Steps)
 
 1. **Klinikai Kérdés Feltárása & Keretrendszer Kiválasztása:**
-   - A kutatói ötlet besorolása a kérdés jellege alapján a 7 kanonikus keretrendszer egyikébe (PICO, PECO, PEO, PFO, CoCoPop, PCC, PICo) a [Wiki 03. Fejezet](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/03_clinical_question_frameworks.md) alapján.
-   - A komponensek tételes rögzítése az [AGENTS.md 3.1.1](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/AGENTS.md) szabályai szerint.
+   - A kutatói ötlet besorolása a kérdés jellege alapján a megfelelő keretrendszerbe (például PICO, PEO, CoCoPop vagy diagnosztikus pontosságnál PIRD) a [Wiki 03. Fejezet](../../data/wiki/methodology/03_clinical_question_frameworks.md) alapján.
+   - A komponensek tételes rögzítése az [AGENTS.md 3.1.1](../../AGENTS.md) szabályai szerint.
 
 2. **Kanonikus Címformula Generálása:**
-   - A PICO elemekből képzett cím megfogalmazása szigorúan az [AGENTS.md 3.1.2](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/AGENTS.md) kötelező címformulája szerint.
+   - A PICO elemekből képzett cím megfogalmazása szigorúan az [AGENTS.md 3.1.2](../../AGENTS.md) kötelező címformulája szerint.
 
 3. **A 3-as Szenvedés Narratíva Kidolgozása:**
-   - A klinikai hatás bemutatása a három kötelező dimenzióban (1. Beteg egyéni szenvedése és morbiditása, 2. Családi/társadalmi teher, 3. Klinikai remény és mérhető haszon) az [AGENTS.md 3.1.3](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/AGENTS.md) előírásai szerint.
+   - A klinikai hatás bemutatása a három kötelező dimenzióban (1. Beteg egyéni szenvedése és morbiditása, 2. Családi/társadalmi teher, 3. Klinikai remény és mérhető haszon) az [AGENTS.md 3.1.3](../../AGENTS.md) előírásai szerint.
 
 4. **Transzlációs Stádium & Kerülhető Mortalitás:**
-   - A kutatás besorolása a T1–T4 transzlációs skálán, valamint a kérdés megválaszolásával megelőzhető elhalálozások / szövődmények becslése az [AGENTS.md 3.1.4](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/AGENTS.md) és a [Wiki 01. Fejezet](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/01_translational_medicine_model.md) szerint.
+   - A kutatás besorolása a T0–T4 transzlációs skálán, valamint a kérdés megválaszolásával megelőzhető elhalálozások / szövődmények becslése az [AGENTS.md 3.1.4](../../AGENTS.md) és a [Wiki 01. Fejezet](../../data/wiki/methodology/01_translational_medicine_model.md) szerint.
 
 5. **Projekt Állapot Rögzítése:**
-   - A validált PICO és hipotézis elemek mentése a `data/project_state.json` állományba a `phase_1` blokk alá.
+   - A projekt saját `projects/<slug>/PROJECT.md` fájljában rögzítsd a hipotézist, a kutató által igazolt adatokat és a háromrészes narratívát. A részletes átadás helye `projects/<slug>/docs/hypothesis_and_suffering.md`.
+   - A `data/project_state.json` nyilvántartásban a `projects.<slug>.pico` mezői: `population`, `intervention_exposure`, `comparator`, `outcome`, `title`. A kiválasztott kutatási keret indokolja az egyes mezők alkalmazhatóságát.
+   - A kapu a `projects.<slug>.gates.phase_1` három logikai értékét olvassa: `pico_defined`, `title_formula_valid`, `suffering_narrative_present`. Mindegyiket a hozzá tartozó projektanyag ellenőrzése után állítsd be. A kapu önmagában csak a jelzőket vizsgálja. Programozott frissítéskor a közös `state_write_lock` alatt olvasd újra az állapotot, majd `save_state` segítségével csak a kiválasztott projekt változásait mentsd.
 
 ---
 
@@ -47,9 +49,9 @@ A Phase 1 feladata a klinikai probléma transzlációs hipotézissé formálása
 A fázis lezárása és a továbblépés KIZÁRÓLAG a determinisztikus linter sikeres lefutása után engedélyezett:
 
 ```bash
-python src/check_phase_gate.py --project <slug> --target-phase 2
+python src/check_phase_gate.py --project "<slug>" --target-phase 2
 ```
 
-- **Siker feltétele:** Kilépési kód: `0` (Gate 1 és Gate 2 PASS).
-- **Kimeneti dokumentum:** `hypothesis_and_suffering.md` az artifact könyvtárban.
-- **Következő lépés:** [`/phase-2-search`](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/.agent/workflows/phase-2-search.md) indítása.
+- **Siker feltétele:** Kilépési kód: `0` (az 1. fázis mindhárom ellenőrzése sikeres).
+- **Kimeneti dokumentum:** `projects/<slug>/docs/hypothesis_and_suffering.md`.
+- **Következő lépés:** [`/phase-2-search`](phase-2-search.md) indítása.

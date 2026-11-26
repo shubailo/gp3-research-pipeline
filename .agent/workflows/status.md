@@ -1,86 +1,33 @@
 ---
-description: Display agent and project status. Progress tracking and status board.
+description: A GP3 projektregiszter, a munkaterületek és egy kiválasztott projekt ellenőrzött állapota.
 ---
 
-# /status - Show Status
+# /status — Projektlista és fáziskapuk
 
 $ARGUMENTS
 
----
+Projektazonosító nélkül a repó gyökeréből kérd le a regiszter és a projektkönyvtárak egyesített listáját:
 
-## Task
-
-Show current project and agent status.
-
-### What It Shows
-
-1. **Project Info**
-   - Project name and path
-   - Tech stack
-   - Current features
-
-2. **Agent Status Board**
-   - Which agents are running
-   - Which tasks are completed
-   - Pending work
-
-3. **File Statistics**
-   - Files created count
-   - Files modified count
-
-4. **Preview Status**
-   - Is server running
-   - URL
-   - Health check
-
----
-
-## Example Output
-
-```
-=== Project Status ===
-
-📁 Project: my-ecommerce
-📂 Path: C:/projects/my-ecommerce
-🏷️ Type: nextjs-ecommerce
-📊 Status: active
-
-🔧 Tech Stack:
-   Framework: next.js
-   Database: postgresql
-   Auth: clerk
-   Payment: stripe
-
-✅ Features (5):
-   • product-listing
-   • cart
-   • checkout
-   • user-auth
-   • order-history
-
-⏳ Pending (2):
-   • admin-panel
-   • email-notifications
-
-📄 Files: 73 created, 12 modified
-
-=== Agent Status ===
-
-✅ database-architect → Completed
-✅ backend-specialist → Completed
-🔄 frontend-specialist → Dashboard components (60%)
-⏳ test-engineer → Waiting
-
-=== Preview ===
-
-🌐 URL: http://localhost:3000
-💚 Health: OK
+```bash
+python src/run_pipeline.py status
 ```
 
----
+Minden sorban külön szerepel a nyilvántartási státusz, a könyvtár megléte, a tárolt fázis és az aktív kiválasztás. Az `UNREGISTERED` lemezen létező, be nem jegyzett könyvtár. A `workspace missing` regisztrált, de hiányzó munkaterület. A listázás nem futtat fázisellenőrzést vagy munkafüzet-auditot.
 
-## Technical
+## Egy kiválasztott projekt
 
-Status uses these scripts:
-- `python .agent/scripts/session_manager.py status`
-- `python .agent/scripts/auto_preview.py status`
+```bash
+python src/check_phase_gate.py --project "<slug>" --status --strict-artifacts
+```
+
+A rövid `python src/run_pipeline.py status "<slug>"` ugyanazt a projektkaput hívja. A `--json` kapcsolóval a lista és a projektjelentés is géppel olvasható. A [kutatási router](research.md) és a [koordinátor](orchestrate.md) ezt a jelentést használja.
+
+| Projektjelentés | Jelentés és kilépési kód |
+|---|---|
+| `ready` | Minden vizsgált kapu teljesült · 0 |
+| `blocked` | A `first_failure` megadja az első elakadás okát, a `workflow` a következő feladatot · 1 |
+| `amendment_review` | A kiadott protokoll zárolt hipotézise eltér, módosítási ellenőrzés szükséges · 1 |
+| `archived`, `missing_workspace` | Nincs kiosztható feladat · 1 |
+| `error` | Ismeretlen projekt vagy olvashatatlan állapot · JSON-ban 2, szöveges módban 1 |
+
+A fájlból olvasott `stored_phase` és az ellenőrzött `phase` eltérhet. A státuszlekérdezés csak olvas. A kutatási terv jelenlétéből vagy egy szerepleírásból önmagában nem következik, hogy feladat fut.

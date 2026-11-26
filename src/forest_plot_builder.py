@@ -44,6 +44,7 @@ WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, WORKSPACE_ROOT)
 
+from src.utils.math_stats import calculate_odds_ratio
 from src.utils.console import configure_utf8_console
 configure_utf8_console()
 
@@ -61,25 +62,30 @@ def log_odds_ratio(a: float, b: float, c: float, d: float):
     c = events_control,   d = n_control-events_control
     Adds 0.5 continuity correction to zero cells.
     """
-    a, b, c, d = [x + 0.5 if x == 0 else x for x in [a, b, c, d]]
-    lor = math.log((a * d) / (b * c))
-    var = 1/a + 1/b + 1/c + 1/d
-    return lor, var
+    result = calculate_odds_ratio(a, a + b, c, c + d)
+    return result["log_or"], result["var"]
 
 
 def log_risk_ratio(a: float, n1: float, c: float, n2: float):
-    """Log(RR) and variance."""
-    if a == 0: a = 0.5
-    if c == 0: c = 0.5
-    lrr = math.log((a / n1) / (c / n2))
-    var = 1/a - 1/n1 + 1/c - 1/n2
-    return lrr, var
+    """Log RR with a four-cell 0.5 correction when an event count is zero."""
+    if (any(not math.isfinite(x) or not float(x).is_integer() for x in (a, n1, c, n2))
+            or min(n1, n2) <= 0 or not 0 <= a <= n1 or not 0 <= c <= n2):
+        raise ValueError("Invalid event counts or denominators for RR")
+    if (a == 0 and c == 0) or (a == n1 and c == n2):
+        raise ValueError("Risk ratio has no estimable contrast")
+    if a == 0 or c == 0:
+        a, c, n1, n2 = a + 0.5, c + 0.5, n1 + 1, n2 + 1
+    return math.log((a / n1) / (c / n2)), (1/a - 1/n1) + (1/c - 1/n2)
 
 
 # ─── Continuous Calculations ──────────────────────────────────────────────────
 
 def mean_difference(m1, sd1, n1, m2, sd2, n2):
     """Mean difference and variance."""
+    if (not all(math.isfinite(v) for v in (m1, sd1, n1, m2, sd2, n2))
+            or not all(float(n).is_integer() and n >= 2 for n in (n1, n2))
+            or min(sd1, sd2) < 0 or max(sd1, sd2) == 0):
+        raise ValueError("Invalid means, standard deviations or sample sizes for MD")
     md  = m1 - m2
     var = (sd1**2 / n1) + (sd2**2 / n2)
     return md, var
@@ -93,6 +99,9 @@ def random_effects_pool(effects: list[float], variances: list[float]):
     Returns: pooled_effect, pooled_variance, tau2, I2, Q, df, weights
     """
     k = len(effects)
+    if (k < 2 or k != len(variances) or not all(map(math.isfinite, effects))
+            or not all(math.isfinite(v) and v > 0 for v in variances)):
+        raise ValueError("Pooling requires at least two paired finite effects with positive variances")
     # Fixed-effects weights
     w_fe = [1/v for v in variances]
     W    = sum(w_fe)
@@ -128,16 +137,36 @@ def random_effects_pool(effects: list[float], variances: list[float]):
 def load_csv(filepath: str, outcome_type: str) -> list[dict]:
     """Load extraction CSV and parse into study records."""
     studies = []
+    seen = set()
+    cohorts = set()
+    outcomes = set()
     with open(filepath, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
-        headers = [h.strip().lower() for h in reader.fieldnames]
+        if not reader.fieldnames:
+            raise ValueError("Empty extraction CSV")
 
         for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"CSV line {reader.line_num}: wrong number of fields")
             row = {k.strip().lower(): v.strip() for k, v in row.items()}
             try:
-                s = {
-                    "label": f"{row.get('author','?')} {row.get('year','')}".strip(),
-                }
+                label = f"{row.get('author', '')} {row.get('year', '')}".strip()
+                study_id = row.get("study_id") or (label if row.get("author") and row.get("year") else "")
+                key = " ".join(study_id.casefold().split())
+                if not key or key in seen:
+                    raise ValueError("Missing or duplicate study identifier; supply a distinct study_id for independent studies")
+                seen.add(key)
+                if "cohort_database_id" in row:
+                    cohort = " ".join(row["cohort_database_id"].casefold().split())
+                    if not cohort or cohort in cohorts:
+                        raise ValueError("Missing or repeated cohort_database_id")
+                    cohorts.add(cohort)
+                if "outcome" in row:
+                    outcome = " ".join(row["outcome"].casefold().split())
+                    outcomes.add(outcome)
+                    if not outcome or len(outcomes) != 1:
+                        raise ValueError("The extraction must contain one named outcome")
+                s = {"label": label or study_id}
                 if outcome_type in ("odds-ratio", "risk-ratio"):
                     s["n1"]  = float(row["n_treatment"])
                     s["a"]   = float(row["events_treatment"])
@@ -152,7 +181,7 @@ def load_csv(filepath: str, outcome_type: str) -> list[dict]:
                     s["n2"]  = float(row["n_control"])
                 studies.append(s)
             except (KeyError, ValueError) as e:
-                print(f"  ⚠️  Skipping row (missing field): {dict(row)} — {e}")
+                raise ValueError(f"CSV line {reader.line_num}: {e}") from e
 
     return studies
 
@@ -258,17 +287,6 @@ def render_text_forest(studies, pooled_e, pooled_var, I2, Q, df, tau2,
     print(f"\n  Heterogeneity:  Q = {Q:.2f} (df={df}, p={p_val_q:.4f}) | I² = {I2:.1f}% | τ² = {tau2:.4f}")
     print(f"  Pooled {unit}:    {p_disp:.3f}  95% CI [{p_lo:.3f}, {p_hi:.3f}]")
 
-    # GRADE heterogeneity interpretation
-    if I2 < 25:
-        grade_h = "Low heterogeneity — consistent findings (I² < 25%)"
-    elif I2 < 50:
-        grade_h = "Moderate heterogeneity — explore subgroups (I² 25-50%)"
-    elif I2 < 75:
-        grade_h = "Substantial heterogeneity — consider narrative synthesis (I² 50-75%)"
-    else:
-        grade_h = "⚠️  CONSIDERABLE HETEROGENEITY — pooling may be inappropriate (I² ≥ 75%)"
-
-    print(f"  GRADE:          {grade_h}")
 
 
 def _chi2_p(q: float, df: int) -> float:
@@ -300,16 +318,13 @@ def print_grade_table(I2, n_studies, pooled_e, pooled_var, outcome_type):
     p_hi   = math.exp(pooled_e + Z_95 * math.sqrt(pooled_var)) if is_log else pooled_e + Z_95 * math.sqrt(pooled_var)
     unit   = "OR" if outcome_type == "odds-ratio" else ("RR" if outcome_type == "risk-ratio" else "MD")
 
-    # Auto-score GRADE domains
-    rob     = "Unknown — complete RoB assessment"
-    indir   = "Direct" if n_studies >= 5 else "Possibly indirect (few studies)"
-    imperc  = "Precise" if (p_lo > 1.0 or p_hi < 1.0) else "Imprecise — 95% CI crosses null"
-    incons  = "Consistent (I² < 25%)" if I2 < 25 else (
-              "Inconsistent — downgrade (I² ≥ 50%)" if I2 >= 50 else
-              "Possibly inconsistent — explore (I² 25-50%)")
-    pub_b   = "Not assessed — run Egger's test"
-    overall = "Moderate" if I2 < 50 else "Low"
-
+    null = 1.0 if is_log else 0.0
+    interval = "includes" if p_lo <= null <= p_hi else "excludes"
+    rob = "Requires risk-of-bias assessment"
+    indir = "Requires comparison to the review PICO"
+    imperc = f"95% CI {interval} the null ({null:g}); assess against decision thresholds"
+    incons = f"I² = {I2:.1f}%; assess differences across studies"
+    pub_b = "Requires assessment"
     print(f"\n{'─'*70}")
     print("  GRADE Summary of Findings (Auto-Generated Shell)")
     print(f"{'─'*70}")
@@ -322,7 +337,7 @@ def print_grade_table(I2, n_studies, pooled_e, pooled_var, outcome_type):
     print(f"  Imprecision:      {imperc}")
     print(f"  Publication bias: {pub_b}")
     print(f"  ──────────────────────────────────────────────────")
-    print(f"  Overall certainty: {overall} ⊕⊕{'⊕⊕' if overall == 'High' else ('⊕⊕' if overall == 'Moderate' else '○○')}")
+    print("  Overall certainty: Awaiting reviewer assessment")
     print(f"{'─'*70}")
     print(f"  ⚠️  This is an auto-generated shell. Complete manually before publication.\n")
 
@@ -345,7 +360,7 @@ def main():
     )
     args = parser.parse_args()
 
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    configure_utf8_console()
 
     if not os.path.isfile(args.filepath):
         print(f"ERROR: File not found: {args.filepath}", file=sys.stderr)
@@ -356,16 +371,13 @@ def main():
     print(f"  Outcome: {args.outcome}")
 
     # Load & compute
-    studies = load_csv(args.filepath, args.outcome)
-    if len(studies) < 2:
-        print(f"\n❌ POOLABILITY GATE: Only {len(studies)} study loaded. Need ≥2 for pooling.")
-        print("   GP3 Rule: Need ≥3 studies with identical outcome for meta-analysis.")
-        sys.exit(1)
-
-    if len(studies) < 3:
-        print(f"\n⚠️  POOLABILITY WARNING: Only {len(studies)} studies — GP3 requires ≥3.")
-
-    studies = compute_effects(studies, args.outcome)
+    try:
+        studies = load_csv(args.filepath, args.outcome)
+        if len(studies) < 3:
+            raise ValueError(f"GP3 requires at least 3 studies; loaded {len(studies)}")
+        studies = compute_effects(studies, args.outcome)
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f"Extraction rejected: {exc}\n")
 
     is_log = args.outcome in ("odds-ratio", "risk-ratio")
     effects   = [s["effect"]   for s in studies]
@@ -386,6 +398,7 @@ def main():
 
     # Optional matplotlib plot
     if args.plot:
+        fig = None
         try:
             import matplotlib
             matplotlib.use("Agg")
@@ -419,17 +432,19 @@ def main():
             )
             ax.add_patch(diamond)
             ax.axvline(null_x, color="black", linewidth=0.8, linestyle="--")
-            ax.set_xlabel("OR (95% CI)" if is_log else "MD (95% CI)")
+            unit = {"odds-ratio": "OR", "risk-ratio": "RR", "mean-diff": "MD"}[args.outcome]
+            ax.set_xlabel(f"{unit} (95% CI)")
             ax.set_yticks([])
             ax.text(0, -0.05, f"I² = {I2:.1f}%  |  Pooled = {p_d:.3f} [{p_lo:.3f}, {p_hi:.3f}]",
                     ha="center", fontsize=9, transform=ax.transAxes)
             plt.tight_layout()
             plt.savefig(args.plot, dpi=150, bbox_inches="tight")
             print(f"\n✅ Forest plot saved: {args.plot}")
-        except ImportError:
-            print("\n⚠️  matplotlib not available. Install with: pip install matplotlib")
-        except Exception as e:
-            print(f"\n⚠️  Plot generation failed: {e}")
+        except (ImportError, OSError, ValueError, RuntimeError) as exc:
+            parser.exit(1, f"Forest plot could not be saved: {exc}\n")
+        finally:
+            if fig is not None:
+                plt.close(fig)
 
     print()
 

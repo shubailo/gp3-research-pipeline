@@ -14,7 +14,9 @@ Commands:
   umap search "<query>"            Execute 3-domain systematic literature search
   umap screen --from-file <json>   Run PRISMA 2020 literature screening and Kappa audit
   umap audit-data                  Execute TRIPOD+AI data and modeling integrity audit
+  umap validate-manuscript <target> [--stage vB]  Validate manuscript against CTM Template & vA-vG rules
   umap verify-citations <file>     Verify PMIDs and citations against live PubMed
+  umap graph [build|status|query|explain|path|god-nodes|sync-mcp]  Manage dual-scope Knowledge Graphs (P0 PDF-free)
 """
 
 import sys
@@ -22,6 +24,7 @@ import os
 import argparse
 import json
 import shutil
+import re
 from pathlib import Path
 from datetime import datetime
 
@@ -39,19 +42,40 @@ configure_utf8_console()
 
 
 def command_new(args):
-    """Scaffold a new standardized meta-analysis workspace."""
+    state_file = ROOT_DIR / "data" / "project_state.json"
+    from src.check_phase_gate import read_registry, state_write_lock
     slug = args.slug.strip().lower().replace(" ", "_")
-    target_dir = PROJECTS_DIR / slug
-
-    if target_dir.exists():
-        print(f"[-] Error: Project '{slug}' already exists at {target_dir}")
+    if not re.fullmatch(r"[\w-]+", slug) or getattr(os.path, "isreserved", lambda name: False)(slug):
+        print("Invalid project identifier", file=sys.stderr)
+        return 1
+    try:
+        with state_write_lock(str(state_file)):
+            state_data = read_registry(state_file)
+            target = PROJECTS_DIR / slug
+            if slug in state_data["projects"] or target.exists():
+                raise ValueError(f"Project already exists: {slug}")
+            target.mkdir(parents=True)
+            try:
+                return _scaffold_project(slug, state_file, state_data)
+            except Exception:
+                # Only the directory exclusively created by this invocation is rolled back.
+                if target.resolve().parent == PROJECTS_DIR.resolve():
+                    shutil.rmtree(target)
+                raise
+    except (OSError, ValueError) as exc:
+        print(f"[-] Cannot create project: {exc}", file=sys.stderr)
         return 1
 
+
+def _scaffold_project(slug, state_file, state_data):
+    """Populate a newly reserved project directory and register it."""
+    target_dir = PROJECTS_DIR / slug
     print(f"[*] Initializing Universal Meta-Analysis Workspace for: '{slug}'")
 
     # Create canonical directory structure
     subdirs = [
         target_dir / "protocol",
+        target_dir / "docs",
         target_dir / "literature",
         target_dir / "data" / "study_dossiers",
         target_dir / "synthesis" / "forest_plots",
@@ -87,46 +111,127 @@ def command_new(args):
     if template_xlsx.exists():
         shutil.copy(template_xlsx, target_dir / "data" / f"Extraction_{slug}_Template_v9.xlsx")
 
-    print(f"[+] Successfully scaffolded project at: {target_dir}")
+    # Copy CTM Meta-Analysis Manuscript template as Stage vA-1 starter
+    template_manuscript = TEMPLATES_DIR / "CTM_META_ANALYSIS_MANUSCRIPT_TEMPLATE.md"
+    manuscript_md = target_dir / "manuscript" / f"MANUSCRIPT_{slug}_vA-1.md"
+    if template_manuscript.exists():
+        m_content = template_manuscript.read_text(encoding="utf-8")
+        m_content = m_content.replace("[INSERT PROJECT TITLE / SLUG]", slug)
+        m_content = m_content.replace("[YYYY-MM-DD]", datetime.now().strftime("%Y-%m-%d"))
+        manuscript_md.write_text(m_content, encoding="utf-8")
+
+    print(f"[*] Prepared project at: {target_dir}")
     print(f"    - Protocol drafting: {prospero_md}")
     print(f"    - Project Manifest:  {project_md}")
     print(f"    - Data Extraction:   {target_dir / 'data'}")
+    if manuscript_md.exists():
+        print(f"    - Manuscript Draft:  {manuscript_md}")
+
+    from src.graphify_manager import ensure_project_graph_config
+    ensure_project_graph_config(target_dir, disable_gitignore=True)
+    from src.check_phase_gate import save_state
+    projects_map = state_data.setdefault("projects", {})
+    projects_map[slug] = {
+        "name": slug.replace("_", " ").title(),
+        "pipeline_version": "v2",
+        "status": "ACTIVE",
+        "current_phase": 1,
+        "target_phase_ready": 1,
+        "protocol_version": "v0.1",
+        "baseline_v1_hash": None,
+        "locked_hypothesis_hash": None,
+        "inclusion_criteria": "",
+        "exclusion_criteria": "",
+        "pico": {
+            "population": "",
+            "intervention_exposure": "",
+            "comparator": "",
+            "outcome": "",
+            "title": "",
+        },
+        "amendment_history": [],
+        "gates": {
+            "phase_1": {
+                "pico_defined": False,
+                "title_formula_valid": False,
+                "suffering_narrative_present": False,
+            },
+            "phase_2": {
+                "precedent_count": 0,
+                "precedent_limit_justification": False,
+                "boolean_not_used": True,
+                "pubmed_verified": False,
+                "total_hits": 0,
+                "search_string": "",
+            },
+            "phase_3": {
+                "primary_outcome_name": "",
+                "identical_outcome_study_count": 0,
+                "confounder_matrix_defined": False,
+                "missing_covariates_under_30_pct": False,
+            },
+            "phase_4": {
+                "hegyi_score_locked": False,
+                "garami_score_locked": False,
+                "reconciliation_round_completed": False,
+                "socratic_questions_answered": False,
+            },
+            "phase_5": {
+                "protocol_file": f"projects/{slug}/PROTOCOL.md",
+                "protocol_file_exists": False,
+                "linter_score": 0,
+                "citation_verified": False,
+                "approved_for_prospero": False,
+            },
+        },
+    }
+    state_data["last_updated"] = datetime.now().isoformat()
+    save_state(str(state_file), state_data)
+    print(f"    - Project State:     Registered '{slug}' (pipeline_version=v2, all gates False)")
+
     return 0
 
 
 def command_status(args):
-    """Report status and active projects."""
-    print("=" * 72)
-    print("   GP3 UNIVERSAL META-ANALYSIS PIPELINE — WORKSPACE STATUS   ")
-    print("=" * 72)
+    """List directory and registry membership, or inspect exactly one project's gates."""
+    slug = args.slug if args.slug is not None else args.project
+    if slug is not None:
+        options = ["--project", slug, "--status", "--strict-artifacts"]
+        if args.json:
+            options.append("--json")
+        return forward_to_script("check_phase_gate.py", options)
 
-    if not PROJECTS_DIR.exists():
-        print("[-] No projects directory found.")
-        return 0
+    from src.check_phase_gate import read_registry
+    registry_path = ROOT_DIR / "data/project_state.json"
+    try:
+        registry = read_registry(registry_path)
+        directories = {p.name for p in PROJECTS_DIR.iterdir() if p.is_dir()} if PROJECTS_DIR.is_dir() else set()
+        records = []
+        for name in sorted(set(registry["projects"]) | directories):
+            if Path(name).name != name or name in {"", ".", ".."}:
+                raise ValueError("Invalid project identifier in registry")
+            registered = name in registry["projects"]
+            project = registry["projects"].get(name, {})
+            if not isinstance(project, dict):
+                raise ValueError(f"Invalid project registry entry: {name}")
+            workspace = name in directories
+            state = str(project.get("status") or "REGISTERED") if registered else "UNREGISTERED"
+            records.append(dict(project=name, registered=registered, workspace=workspace,
+                                registry_status=state, active_selection=name == registry.get("active_project"),
+                                stored_phase=project.get("current_phase")))
+    except (OSError, ValueError) as exc:
+        message = f"Workspace inventory unavailable: {exc}"
+        print(json.dumps({"status":"error", "detail":message}) if args.json else message)
+        return 1
 
-    projects = [p for p in PROJECTS_DIR.iterdir() if p.is_dir()]
-    if not projects:
-        print("No active projects found in projects/.")
-        return 0
-
-    print(f"Found {len(projects)} registered project workspaces:\n")
-    for p in sorted(projects):
-        p_md = p / "PROJECT.md"
-        prospero_f = p / "protocol" / "PROSPERO_DRAFT.md"
-        data_f = p / "data"
-        has_data = any(data_f.iterdir()) if data_f.exists() else False
-
-        status_str = "ACTIVE"
-        if p_md.exists():
-            for line in p_md.read_text(encoding="utf-8", errors="ignore").splitlines()[:15]:
-                if "Phase" in line or "Status" in line:
-                    status_str = line.strip().strip("-*# ")
-                    break
-
-        print(f" • {p.name:<25} | Status: {status_str}")
-        print(f"   Directory: {p}")
-        print(f"   Has Protocol: {'Yes' if prospero_f.exists() else 'No'} | Has Extraction Data: {'Yes' if has_data else 'No'}\n")
-
+    if args.json:
+        print(json.dumps({"active_project":registry.get("active_project"), "projects":records}, ensure_ascii=False))
+    else:
+        print(f"GP3 workspace inventory: {len(records)} entries")
+        for row in records:
+            disk = "workspace present" if row["workspace"] else "workspace missing"
+            active = " | active_project" if row["active_selection"] else ""
+            print(f" • {row['project']} | {row['registry_status']} | {disk} | stored phase: {row['stored_phase']}{active}")
     return 0
 
 
@@ -157,6 +262,8 @@ def main():
     # Command: status
     parser_status = subparsers.add_parser("status", help="Inspect workspace project statuses")
     parser_status.add_argument("slug", nargs="?", help="Optional specific project slug")
+    parser_status.add_argument("--project", help="Explicit project slug")
+    parser_status.add_argument("--json", action="store_true", help="Output structured status")
 
     # Command: validate-protocol
     parser_val = subparsers.add_parser("validate-protocol", help="Run 7-Gate CTM Protocol Compliance Linter")
@@ -182,8 +289,8 @@ def main():
     subparsers.add_parser("audit-data", help="Execute TRIPOD+AI data and modeling integrity audit")
 
     # Command: verify-citations
-    parser_cite = subparsers.add_parser("verify-citations", help="Verify PMIDs in protocol file")
-    parser_cite.add_argument("file", help="Path to markdown protocol file")
+    parser_cite = subparsers.add_parser("verify-citations", help="Verify PMIDs in protocol file or project")
+    parser_cite.add_argument("file", nargs="?", help="Optional path to markdown file (or pass --project/--dir)")
 
     # Command: compile-prospero
     parser_comp_prospero = subparsers.add_parser("compile-prospero", help="Compile CTM PROSPERO draft (Guide v6.0/v6.1)")
@@ -193,6 +300,14 @@ def main():
     # Command: validate-prospero
     parser_val_prospero = subparsers.add_parser("validate-prospero", help="Audit PROSPERO draft against CTM Guide v6.0/v6.1")
     parser_val_prospero.add_argument("target", nargs="?", help="Path to PROSPERO draft markdown or project slug")
+
+    # Command: validate-manuscript
+    parser_val_ms = subparsers.add_parser(
+        "validate-manuscript",
+        help="Validate manuscript against CTM Meta-Analysis Template & vA-vG staging protocol",
+    )
+    parser_val_ms.add_argument("target", nargs="?", help="Path to manuscript markdown or project slug")
+    parser_val_ms.add_argument("--stage", "-s", help="Override CTM stage (vA..vG)")
 
     # Command: deduplicate / dedup
     parser_dedup = subparsers.add_parser("deduplicate", aliases=["dedup"], help="Phase 6: Multi-database search deduplication and PRISMA 2020 calculation")
@@ -205,6 +320,12 @@ def main():
     parser_screennlp.add_argument("slug", help="Project slug in projects/<slug>")
     parser_screennlp.add_argument("--threshold", "-t", type=float, default=0.15, help="Similarity threshold for inclusion")
 
+    # Command: graph
+    subparsers.add_parser(
+        "graph",
+        help="Manage dual-scope Graphify knowledge graphs (System + Per-Project, P0 Rule #10 PDF-excluded)",
+    )
+
     args, unknown = parser.parse_known_args()
 
     if not args.command:
@@ -214,6 +335,8 @@ def main():
     if args.command == "new":
         return command_new(args)
     elif args.command == "status":
+        if unknown or (args.slug is not None and args.project is not None and args.slug != args.project):
+            parser_status.error("Unexpected option or conflicting project selectors")
         return command_status(args)
     elif args.command == "validate-protocol":
         return forward_to_script("validate_protocol.py", [args.protocol_file] + unknown)
@@ -232,6 +355,16 @@ def main():
             else:
                 v_args.extend(["--file", args.target])
         return forward_to_script("validate_prospero_draft.py", v_args + unknown)
+    elif args.command == "validate-manuscript":
+        v_args = []
+        if args.target:
+            if (PROJECTS_DIR / args.target).is_dir():
+                v_args.extend(["--project", args.target])
+            else:
+                v_args.extend(["--file", args.target])
+        if args.stage:
+            v_args.extend(["--stage", args.stage])
+        return forward_to_script("validate_manuscript.py", v_args + unknown)
     elif args.command in ("deduplicate", "dedup"):
         d_args = ["--project", args.slug]
         if args.input_dir:
@@ -256,7 +389,10 @@ def main():
     elif args.command == "audit-data":
         return forward_to_script("audit_data_integrity.py", unknown)
     elif args.command == "verify-citations":
-        return forward_to_script("citation_verifier.py", [args.file] + unknown)
+        c_args = ([args.file] if args.file else []) + unknown
+        return forward_to_script("citation_verifier.py", c_args)
+    elif args.command == "graph":
+        return forward_to_script("graphify_manager.py", unknown)
 
     return 0
 

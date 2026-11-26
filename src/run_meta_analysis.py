@@ -3,6 +3,7 @@ import math
 import os
 import sys
 import argparse
+from contextlib import closing
 from typing import List, Dict, Any, Optional
 
 # Ensure workspace root is in sys.path
@@ -18,6 +19,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
 from src.utils.console import configure_utf8_console
+from src.validate_extraction_integrity import study_key
 from src.utils.math_stats import calculate_odds_ratio, calculate_or_from_ci, pool_random_effects
 
 # Set plotting typography
@@ -30,63 +32,50 @@ DEFAULT_OUT_DIR = 'results/neonatal_antibiotics'
 
 def extract_outcome(ws_or: Any, target_outcome: str) -> List[Dict[str, Any]]:
     """Extracts study effect estimates (adjusted aOR or 2x2 crude counts) for target outcome."""
-    records = []
-    for r in range(4, ws_or.max_row + 1):
-        outcome_name = str(ws_or.cell(r, 1).value or '').strip()
-        if outcome_name != target_outcome:
+    return extract_outcomes(ws_or, [target_outcome])[target_outcome]
+
+
+def extract_outcomes(ws_or, targets):
+    """Read all prespecified outcomes in one pass over the streamed worksheet."""
+    records = {target: [] for target in targets}
+    windows = {}
+    seen = set()
+    for rownum, row in enumerate(ws_or.iter_rows(min_row=4, max_col=32, values_only=True), 4):
+        target_outcome = str(row[0] or "").strip()
+        if target_outcome not in records:
             continue
-
-        study_id = str(ws_or.cell(r, 3).value or '').strip()
-        a_events = ws_or.cell(r, 13).value
-        tot_intervention = ws_or.cell(r, 14).value
-        c_events = ws_or.cell(r, 15).value
-        tot_control = ws_or.cell(r, 16).value
-        est_type = str(ws_or.cell(r, 24).value or '').strip()
-        pe = ws_or.cell(r, 25).value
-        ci_min = ws_or.cell(r, 27).value
-        ci_max = ws_or.cell(r, 28).value
-        conf = str(ws_or.cell(r, 32).value or '').strip()
-
-        if est_type == 'aOR' and pe and ci_min and ci_max and ci_min > 0:
-            eff = calculate_or_from_ci(pe=pe, ci_min=ci_min, ci_max=ci_max)
-            records.append({
-                'study': study_id,
-                'type': 'aOR',
-                'or': eff['or'],
-                'ci_min': eff['ci_min'],
-                'ci_max': eff['ci_max'],
-                'log_or': eff['log_or'],
-                'se': eff['se'],
-                'var': eff['var'],
-                'conf': conf,
-                'a': a_events,
-                'tot_i': tot_intervention,
-                'c': c_events,
-                'tot_c': tot_control
-            })
-        elif a_events is not None and tot_intervention is not None and c_events is not None and tot_control is not None:
-            eff = calculate_odds_ratio(
-                a=float(a_events),
-                total_intervention=float(tot_intervention),
-                c=float(c_events),
-                total_control=float(tot_control)
-            )
-            records.append({
-                'study': study_id,
-                'type': 'crude',
-                'or': eff['or'],
-                'ci_min': eff['ci_min'],
-                'ci_max': eff['ci_max'],
-                'log_or': eff['log_or'],
-                'se': eff['se'],
-                'var': eff['var'],
-                'conf': conf,
-                'a': a_events,
-                'tot_i': tot_intervention,
-                'c': c_events,
-                'tot_c': tot_control
-            })
+        study = str(row[2] or "").strip()
+        key = study_key(study)
+        if not key or (target_outcome, key) in seen:
+            raise ValueError(f"Row {rownum}: missing or repeated study for {target_outcome}: {study!r}.")
+        seen.add((target_outcome, key))
+        window = tuple(str(v if v is not None else "").strip().casefold() for v in (row[1], *row[3:12]))
+        if not window[0] or not any(window[1:]):
+            raise ValueError(f"Row {rownum}: missing outcome definition or assessment window/unit.")
+        if target_outcome in windows and window != windows[target_outcome]:
+            raise ValueError(f"Row {rownum}: harmonize outcome definition and assessment window/unit before pooling.")
+        windows[target_outcome] = window
+        a, total_i, c, total_c = row[12:16]
+        kind = str(row[23] or "").strip().casefold()
+        if kind in ("aor", "or", "adjusted or") and any(v is not None for v in (row[24], row[26], row[27])):
+            estimate = calculate_or_from_ci(row[24], row[26], row[27])
+            effect_type = "aOR"
+        elif str(row[18] or "").strip().casefold() == "or":
+            estimate = calculate_or_from_ci(row[19], row[21], row[22])
+            effect_type = "crude"
+        elif all(x is not None for x in (a, total_i, c, total_c)):
+            estimate = calculate_odds_ratio(a, total_i, c, total_c)
+            effect_type = "crude"
+        else:
+            raise ValueError(f"Row {rownum}: no usable odds ratio or complete 2x2 table.")
+        records[target_outcome].append(dict(estimate, study=study, type=effect_type, conf=str(row[31] or row[28] or ""),
+                            a=a, tot_i=total_i, c=c, tot_c=total_c))
     return records
+
+
+def poolable_groups(records):
+    return {kind: subset for kind in ("aOR", "crude")
+            if len(subset := [r for r in records if r["type"] == kind]) >= 3}
 
 
 def create_forest_plot(
@@ -131,13 +120,15 @@ def create_forest_plot(
     ax.set_xlim(xlim[0], xlim[1])
     ax.set_ylim(-1.5, k + 1)
     ax.set_yticks([])
-    ax.set_xlabel("Odds Ratio (log scale)\n<--- Favors Short/Stop (Protective) | Favors Prolonged (Harmful) --->", fontsize=9, fontweight='bold')
+    ax.set_xlabel("Odds ratio (log scale)", fontsize=9, fontweight='bold')
 
+    from scipy.stats import chi2
+    q_p = chi2.sf(pool_res["Q"], pool_res["df"])
     sub_title = (
         f"{title}\n"
         f"Random-Effects: OR = {pool_res['or']:.2f} (95% CI: {pool_res['ci_min']:.2f} - {pool_res['ci_max']:.2f}), "
         f"Z = {pool_res['z']:.2f}, P = {pool_res['p']:.2e}\n"
-        f"Heterogeneity: Q = {pool_res['Q']:.1f} (P < 0.001), I² = {pool_res['I2']:.1f}%, τ² = {pool_res['tau2']:.4f}"
+        f"Heterogeneity: Q = {pool_res['Q']:.1f} (df = {pool_res['df']}, P = {q_p:.3g}), I² = {pool_res['I2']:.1f}%, τ² = {pool_res['tau2']:.4f}"
     )
     ax.set_title(sub_title, fontsize=10, fontweight='bold', pad=15)
 
@@ -162,49 +153,19 @@ def create_subgroup_plot(
     """Renders subgroup forest plots comparing Adjusted vs Crude."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
 
-    nec_pool = pool_random_effects(nec_recs)
-    mort_pool = pool_random_effects(mort_recs)
-
-    nec_adj = [r for r in nec_recs if r['type'] == 'aOR']
-    nec_crd = [r for r in nec_recs if r['type'] == 'crude']
-    p_nec_adj = pool_random_effects(nec_adj)
-    p_nec_crd = pool_random_effects(nec_crd)
-
-    mort_adj = [r for r in mort_recs if r['type'] == 'aOR']
-    mort_crd = [r for r in mort_recs if r['type'] == 'crude']
-    p_mort_adj = pool_random_effects(mort_adj)
-    p_mort_crd = pool_random_effects(mort_crd)
-
-    def plot_sub(ax, overall, adj, crd, title):
-        if not overall or not adj or not crd:
-            return
-        y_pts = [2, 1, 0]
-        labels = [
-            f"Overall ({overall['k']} studies)\nOR={overall['or']:.2f} [{overall['ci_min']:.2f}, {overall['ci_max']:.2f}]",
-            f"Adjusted aOR ({adj['k']} studies)\naOR={adj['or']:.2f} [{adj['ci_min']:.2f}, {adj['ci_max']:.2f}]",
-            f"Crude OR ({crd['k']} studies)\nOR={crd['or']:.2f} [{crd['ci_min']:.2f}, {crd['ci_max']:.2f}]"
-        ]
-        ors = [overall['or'], adj['or'], crd['or']]
-        ci_ls = [overall['ci_min'], adj['ci_min'], crd['ci_min']]
-        ci_us = [overall['ci_max'], adj['ci_max'], crd['ci_max']]
-        colors = ['#d62728', '#1f77b4', '#2ca02c']
-
-        for i in range(3):
-            ax.plot([ci_ls[i], ci_us[i]], [y_pts[i], y_pts[i]], color='black', lw=2)
-            ax.plot(ors[i], y_pts[i], 'D' if i == 0 else 's', color=colors[i], markersize=9)
-
-        ax.axvline(1.0, color='grey', linestyle='--', lw=1)
-        ax.set_xscale('log')
-        ax.set_xlim(0.5, 4.0)
-        ax.set_ylim(-0.8, 2.8)
-        ax.set_yticks(y_pts)
-        ax.set_yticklabels(labels, fontsize=9, fontweight='bold')
-        ax.set_xlabel("Odds Ratio (log scale)", fontsize=9, fontweight='bold')
-        ax.set_title(title, fontsize=10, fontweight='bold', pad=10)
-        ax.grid(axis='x', linestyle=':', alpha=0.6)
-
-    plot_sub(ax1, nec_pool, p_nec_adj, p_nec_crd, "Necrotizing Enterocolitis (Bell ≥2)\nSubgroup: Adjusted vs Crude")
-    plot_sub(ax2, mort_pool, p_mort_adj, p_mort_crd, "All-cause In-Hospital Mortality\nSubgroup: Adjusted vs Crude")
+    for ax, records, title in ((ax1, nec_recs, "Necrotizing enterocolitis"),
+                               (ax2, mort_recs, "In-hospital mortality")):
+        groups = poolable_groups(records)
+        ax.set_title(title)
+        for y, (kind, subset) in enumerate(groups.items()):
+            pooled = pool_random_effects(subset)
+            ax.plot([pooled["ci_min"], pooled["ci_max"]], [y, y], color="black")
+            ax.plot(pooled["or"], y, "D")
+        ax.set_yticks(range(len(groups)), [f"{key} (k={len(rs)})" for key, rs in groups.items()])
+        ax.axvline(1, color="grey", linestyle="--")
+        ax.set_xscale("log")
+        ax.set_xlabel("Odds ratio")
+        ax.margins(y=0.4)
 
     plt.tight_layout()
     plt.savefig(filename, dpi=300, bbox_inches='tight')
@@ -216,37 +177,38 @@ def main(wb_path: Optional[str] = None, out_dir: Optional[str] = None) -> None:
     configure_utf8_console()
     wb_file = wb_path or DEFAULT_WORKBOOK
     output_directory = out_dir or DEFAULT_OUT_DIR
+    outcomes = [
+        ("Necrotizing Enterocolitis (Bell >= 2)", "nec", (0.1, 30.0)),
+        ("All-cause In-Hospital Mortality", "mortality", (0.05, 50.0)),
+        ("Late-Onset Sepsis", "los", (0.1, 20.0)),
+    ]
+    usable = {}
+    with closing(openpyxl.load_workbook(wb_file, data_only=True, read_only=True)) as wb:
+        sheet = wb["ORs - RRs"] if "ORs - RRs" in wb else wb["ORs and RRs"]
+        by_outcome = extract_outcomes(sheet, [name for name, _, _ in outcomes])
+        for name, slug, xlim in outcomes:
+            records = by_outcome[name]
+            groups = poolable_groups(records)
+            if groups:
+                usable[slug] = (name, xlim, records, next(iter(groups.values())))
+            else:
+                print(f"Skipped {name}: fewer than three studies of the same estimate type.")
+    if not usable:
+        raise ValueError("No prespecified outcome has three comparable study estimates.")
+    expected_files = {f"forest_plot_{slug}.png" for slug in usable}
+    subgroups = "nec" in usable and "mortality" in usable
+    if subgroups:
+        expected_files.add("forest_plot_subgroups.png")
+    known_files = {f"forest_plot_{slug}.png" for _, slug, _ in outcomes} | {"forest_plot_subgroups.png"}
+    if any(os.path.isfile(os.path.join(output_directory, name)) for name in known_files - expected_files):
+        raise ValueError("Old plots from other outcomes are present. Select a fresh output directory.")
     os.makedirs(output_directory, exist_ok=True)
-
-    if not os.path.exists(wb_file):
-        print(f"Error: Workbook not found at {wb_file}")
-        return
-
-    wb = openpyxl.load_workbook(wb_file, data_only=True)
-    sheet_name = 'ORs - RRs' if 'ORs - RRs' in wb.sheetnames else 'ORs and RRs'
-    ws_or = wb[sheet_name]
-
-    # 1. NEC
-    nec_recs = extract_outcome(ws_or, 'Necrotizing Enterocolitis (Bell >= 2)')
-    if nec_recs:
-        nec_pool = pool_random_effects(nec_recs)
-        create_forest_plot(nec_recs, nec_pool, "Necrotizing Enterocolitis (Bell stage ≥2)", f"{output_directory}/forest_plot_nec.png", xlim=(0.1, 30.0))
-
-    # 2. Mortality
-    mort_recs = extract_outcome(ws_or, 'All-cause In-Hospital Mortality')
-    if mort_recs:
-        mort_pool = pool_random_effects(mort_recs)
-        create_forest_plot(mort_recs, mort_pool, "All-cause In-Hospital Mortality", f"{output_directory}/forest_plot_mortality.png", xlim=(0.05, 50.0))
-
-    # 3. Late-Onset Sepsis
-    los_recs = extract_outcome(ws_or, 'Late-Onset Sepsis')
-    if los_recs:
-        los_pool = pool_random_effects(los_recs)
-        create_forest_plot(los_recs, los_pool, "Late-Onset Sepsis (Culture-proven bacteremia)", f"{output_directory}/forest_plot_los.png", xlim=(0.1, 20.0))
-
-    # 4. Subgroup plot
-    if nec_recs and mort_recs:
-        create_subgroup_plot(nec_recs, mort_recs, f"{output_directory}/forest_plot_subgroups.png")
+    for slug, (name, xlim, records, chosen) in usable.items():
+        pooled = pool_random_effects(chosen)
+        create_forest_plot(chosen, pooled, name, os.path.join(output_directory, f"forest_plot_{slug}.png"), xlim)
+    if subgroups:
+        create_subgroup_plot(usable["nec"][2], usable["mortality"][2],
+                             os.path.join(output_directory, "forest_plot_subgroups.png"))
 
 
 if __name__ == '__main__':
@@ -254,4 +216,7 @@ if __name__ == '__main__':
     parser.add_argument('--workbook', type=str, default=DEFAULT_WORKBOOK, help="Path to extraction workbook")
     parser.add_argument('--outdir', type=str, default=DEFAULT_OUT_DIR, help="Output directory for plots")
     args = parser.parse_args()
-    main(wb_path=args.workbook, out_dir=args.outdir)
+    try:
+        main(wb_path=args.workbook, out_dir=args.outdir)
+    except (OSError, ValueError, KeyError) as exc:
+        parser.exit(1, f"Meta-analysis failed: {exc}\n")

@@ -127,7 +127,6 @@ src/screen_downloaded_fulltexts.py
 src/update_excel_with_local_status.py
 src/verify_claims.py
 src/annotate_and_sync_studies.py
-src/audit_data_integrity.py
 
 # 11. Globális fájlformátum kizárások (kivéve a wiki sablonokat és teszt fixture-öket!)
 *.csv
@@ -145,3 +144,17 @@ src/audit_data_integrity.py
 !data/wiki/templates/*.md
 !data/wiki/resources/*.pdf
 !tests/fixtures/*.xlsx
+
+# 12. Kórélettan 1 jegyzet — Medicina proof források és cache szigorú kizárása (IP védelem)
+projects/teaching/Pathophysiology/
+projects/teaching/korelettan_1/_source_cache/
+projects/teaching/korelettan_1/dist/
+
+# 13. Graphify local knowledge graph outputs
+graphify-out/
+**/graphify-out/
+.agents/
+
+# 14. OpenAI Codex local MCP config (contains machine-specific paths & private project slugs)
+.codex/config.toml
+

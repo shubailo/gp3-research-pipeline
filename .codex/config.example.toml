@@ -1,0 +1,23 @@
+# OpenAI Codex project-level MCP template (copy to .codex/config.toml and fill local paths)
+# Keep .codex/config.toml gitignored so machine-specific paths and private project slugs stay local.
+
+[mcp_servers.graphify-gp3-system]
+enabled = true
+command = '<PATH_TO_GRAPHIFY_MCP>'
+args = ['<REPO_ROOT>/graphify-out/graph.json']
+startup_timeout_sec = 30
+
+[mcp_servers.graphify-gp3-system.env]
+GRAPHIFY_NO_TIPS = "1"
+GRAPHIFY_NO_CTA = "1"
+
+# Optional per-project isolated Graphify MCP server (mirror .agent/graphify_mcp_active.json)
+# [mcp_servers.graphify-<PROJECT_SLUG>]
+# enabled = true
+# command = '<PATH_TO_GRAPHIFY_MCP>'
+# args = ['<REPO_ROOT>/projects/<PROJECT_SLUG>/graphify-out/graph.json']
+# startup_timeout_sec = 30
+#
+# [mcp_servers.graphify-<PROJECT_SLUG>.env]
+# GRAPHIFY_NO_TIPS = "1"
+# GRAPHIFY_NO_CTA = "1"

@@ -7,7 +7,7 @@
 
 ---
 
-## 🏛️ The 12 Canonical Methodology Chapters
+## 🏛️ The 13 Canonical Methodology Chapters
 
 ```mermaid
 graph TD
@@ -21,6 +21,7 @@ graph TD
     H --> I["10. GRADE & Storytelling"]
     I --> J["11. CTM 22-Step Master Workflow"]
     J --> K["12. Cochrane Handbook v6.5 Reference"]
+    K --> L["13. Manuscript Drafting & CTM vA-vG"]
 ```
 
 ### Detailed Methodology Chapters:
@@ -85,3 +86,9 @@ graph TD
 
 12. **[12. Cochrane Handbook v6.5 Comprehensive Reference](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/12_cochrane_handbook_v6_5_reference.md)**
     - Detailed chapter-by-chapter reference guide spanning Cochrane Handbook Chapters 1–26 with autonomous agent directives.
+
+13. **[13. CTM Meta-Analysis Manuscript Drafting & `vA`–`vG` Staging Protocol](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/13_manuscript_drafting_and_versioning.md)**
+    - CTM Article Drafting sequence (`Methods -> Results -> Conclusion -> Discussion -> Introduction`), dual-tier word budget (`<= 3000` target, `< 3500` ceiling, `vA <= 5000`), `<= 5–7` visual budget, and `vA`–`vG` file-versioning lifecycle.
+    - Phase-aware hybrid integration with `SHUBAIL_ACADEMIC_STYLE.md` (`vA`–`vC` ZeroGPT continuous prose vs. `vD`–`vG` 8 active PRISMA `Methods` subheadings) and R (`meta`/`metafor`/`clubSandwich`), REML/HKSJ, and Multilevel RVE standardization.
+    - Modernized working template: [`CTM_META_ANALYSIS_MANUSCRIPT_TEMPLATE.md`](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/templates/CTM_META_ANALYSIS_MANUSCRIPT_TEMPLATE.md).
+    - Archival original CTM reference: [`CTM_META_ANALYSIS_MANUSCRIPT_GUIDE_ORIGINAL.md`](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/resources/CTM_META_ANALYSIS_MANUSCRIPT_GUIDE_ORIGINAL.md).

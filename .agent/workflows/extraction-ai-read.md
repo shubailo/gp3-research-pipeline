@@ -1,4 +1,4 @@
-﻿---
+---
 description: "Kötelező AI teljes szövegű olvasási és adatkinyerési protokoll. Használd minden primer tanulmány feldolgozásakor — a batch scriptek (append_batch*.py, populate_verified_extraction.py) TILOSAK ennél a lépésnél."
 ---
 
@@ -7,7 +7,7 @@ description: "Kötelező AI teljes szövegű olvasási és adatkinyerési protok
 > **Státusz:** ⛔ KÖTELEZŐ PROTOKOLL — Nem opcionális  
 > **Felelős Ágens:** `meta-analyzer`  
 > **Kanonikus Szabály:** `AGENTS.md §3.4 Rule 6` · `GEMINI.md Rule 10`  
-> **Eszköz:** `python src/extraction_assistant.py --study <study_id> --project <project_slug>`
+> **Eszköz:** `python src/extraction_assistant.py --study "<study_id>" --project "<slug>"`
 
 ---
 
@@ -26,20 +26,22 @@ A következő scriptek **TILOSAK** adatkinyerésre való használatra:
 
 ---
 
-## 1. Előkészítés: Dosszié-sablon generálása
+## 1. Dosszié a teljes szöveg alapján bevont tanulmányhoz
+
+A [szűrési kör](phase-7-screening.md) beszerzési listájáról a teljes szöveg jogosultsági döntésén át érkezz ide. Rögzítsd a jelentés és a tanulmány kapcsolatát. A repó gyökeréből futtasd a parancsokat, a projekt és a tanulmány saját azonosítójával.
 
 ```bash
-python src/extraction_assistant.py --study <study_id> --project <project_slug>
+python src/extraction_assistant.py --study "<study_id>" --project "<slug>"
 ```
 
-Ez létrehozza a `data/wiki/<project_slug>/studies/<study_id>.md` fájlt üres provenance-helyőrzőkkel.  
+Ez létrehozza a `data/wiki/<slug>/studies/<study_id>.md` fájlt üres provenance-helyőrzőkkel.  
 ⚠️ A script **CSAK a sablont** hozza létre. Számokat NEM ír be.
 
 ---
 
 ## 2. Methods szekció szisztematikus átolvasása (AI olvassa a cikket)
 
-Az AI közvetlen teljes szöveget olvas (PDF → `read_pdf_text.py`, vagy PMC HTML/XML).
+Az AI közvetlen teljes szöveget olvas (helyi PDF vagy PMC HTML/XML).
 
 **Kötelező ellenőrzőlista:**
 - [ ] Hogyan definiálták az intervenciót/expozíciót?
@@ -54,7 +56,7 @@ Az AI közvetlen teljes szöveget olvas (PDF → `read_pdf_text.py`, vagy PMC HT
 
 ### Table 1 — Demográfia
 - [ ] Az adat átlag ± SD, vagy medián (IQR/range)?  
-  → Ha medián: **Wan (2014) / Higgins (2019) konverzió kötelező**, tilos SD-ként kezelni
+  → A közölt mediánt, IQR-t vagy tartományt eredeti formájában rögzítsd. Ha a protokoll transzformációt ír elő, a számított értéket, módszert és bemenetet külön dokumentáld.
 - [ ] A csoportok összlétszáma megegyezik a beválogatott N-nel?
 - [ ] Van-e lábjegyzet ami módosítja az értelmezést?
 
@@ -97,6 +99,16 @@ Adjusted OR CI szélessége biológiailag plauzibilis-e?
 Ha eltérés → jelöld [CONFLICT — needs arbitration]-nal, ne írd be az adatot.
 
 ---
+
+## 6. Ellenőrzött átadás
+
+A ténylegesen olvasott forrásból készíts tanulmányonként egy JSON-t a `data/wiki/<slug>/studies/_extractions/<study_id>.json` útvonalon. A gyökérmezők `project`, `study_id` és a nem üres `extractions` lista. Soronként add meg a tényleges sablonmezőt (`field_key`), változónevet, típust, értéket, kategóriát, konfidenciát, az egytől számozott PDF-oldalt, táblázati helyet és szó szerinti idézetet (`verbatim_quote`). A PDF tipikus helye `projects/<slug>/pdfs/<study_id>.pdf`.
+
+```bash
+python src/extraction_assistant.py --study "<study_id>" --project "<slug>" --highlight --non-interactive --require-reviewed --ingest-extraction "data/wiki/<slug>/studies/_extractions/<study_id>.json"
+```
+
+A kapu ellenőrzi a sémát és a PDF megadott oldalán az idézet egyértelmű előfordulását. A forrás hiánya, az eltérő tanulmány vagy a függő mező hibakódot ad. A függő tételek a dosszié 8. fejezetében látszanak. PMC-hivatkozás önmagában nem ad PDF-oldalszintű igazolást. A bíráló a számot, csoportot, mértékegységet és időablakot a tényleges táblázattal is vesse össze. Bizonytalanságnál a forrás ellenőrzése után javítsd a JSON-t, vagy interaktív módban rögzíts emberi döntést és futtasd újra a kaput. Csak sikeres ellenőrzés után add tovább a jóváhagyott értékeket.
 
 ## Hivatkozások
 

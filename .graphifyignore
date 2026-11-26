@@ -1,0 +1,63 @@
+# ==============================================================================
+# GP3 Medical Research Pipeline — Root .graphifyignore (System & Methodology Scope)
+# ==============================================================================
+# P0 RULE #10 MANDATE (Full-Text Reading & Blind Automation Ban):
+# Primary study PDFs (*.pdf) and binary office/citation files MUST NEVER be
+# indexed into the semantic knowledge graph. Quantitative clinical extraction
+# requires direct full-text reading with verbatim provenance.
+# ==============================================================================
+
+# 1. Hard P0 Exclusion: Raw PDFs, Office Workbooks, Presentations, and Raw Exports
+*.pdf
+*.PDF
+*.xlsx
+*.xls
+*.docx
+*.doc
+*.pptx
+*.ppt
+*.ris
+*.nbib
+*.csv
+*.tsv
+*.sqlite
+*.db
+*.db-shm
+*.db-wal
+*.pb
+*.pbtxt
+
+# 2. Scope Isolation: Per-project workspaces have their own isolated graphs
+#    at projects/<slug>/graphify-out/graph.json to prevent cross-PICO pollution.
+projects/
+01_*/
+IntSurvey/
+
+# 3. Raw & Unverified Data / Caches / Archives
+data/pdfs/
+data/study_fulltexts/
+data/reviews/
+data/wiki/*/studies/
+data/wiki/neonatal_antibiotics/
+data/wiki/meta_hyperglycaemia/
+data/wiki/neonatal_ab_stewardship/
+results/
+reports/
+scratch/
+tmp/
+archive/
+.agent/archive/
+.agents/
+.codex/
+ECC-source/
+tools/
+hegyi_chroma/
+garami_chroma/
+garami_publications/
+hegyi_publications/
+node_modules/
+.venv/
+venv/
+__pycache__/
+.git/
+graphify-out/

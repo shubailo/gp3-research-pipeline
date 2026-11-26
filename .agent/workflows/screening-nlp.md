@@ -1,74 +1,27 @@
 ---
-description: "Hibrid 2-szintű NLP és LLM szisztematikus absztrakt-szűrés (Rayyan-szerű ranking + Tier 2 LLM audit a false-negative hibák kizárására)."
+description: Az elfogadott cím- és absztraktdöntések utánkövetése TF-IDF rangsorral és naplózott bírálói revízióval.
 ---
 
-# /screening-nlp — Hibrid NLP & LLM Absztrakt-Szűrés
+# /screening-nlp — Kizárások célzott újraellenőrzése
 
-> **Fázis:** Phase 2 (Irodalomkutatás & Szűrés) / CTM PRISMA Screening  
-> **Vezető Ágens:** `lit-reviewer` (Systematic Search & Screening Specialist)  
-> **Szabvány:** Cochrane Handbook v6.5 Ch. 4 · PRISMA 2020 · CTM 21-Step Workflow Step 6  
-> **Eszköz:** `python src/ai_screener.py --project <slug> [--threshold 0.15]`
+A [kettős szűrés](phase-7-screening.md) lezárt körét használd. A TF-IDF motor az adott kör `INCLUDE` rekordjaiból képez referenciaprofilt, és a már `EXCLUDE` döntésű rekordokat rendezi hasonlóság szerint. A küszöb a felülvizsgálati sor hosszát befolyásolja. A találati arányt és a kihagyott tanulmányok számát ebből nem lehet megállapítani.
 
----
+## Tier 1 rangsor
 
-## 1. Célkitűzés & Módszertani Elv
-
-A szisztematikus áttekintésekben a legnagyobb metodológiai kockázat a **téves kizárás (false negative bias)**: amikor egy klinikailag releváns tanulmány véletlenül a több ezer kizárt tétel (`EXCLUDE`) közé keveredik.
-
-Ez a workflow egy Rayyan-szerű, 2-lépcsős aktív tanulási modellt valósít meg:
-1. **Tier 1 (Determinisztikus TF-IDF motor):** A már biztosan beválogatott (`INCLUDE`) tanulmányok szövegeiből képez súlyozott profilvektort (centroidot), és koszinusz-hasonlóság alapján rangsorolja az összes kizárt rekordot.
-2. **Tier 2 (AI/LLM közvetlen felülvizsgálat):** A kutató / Antigravity LLM közvetlenül elolvassa a határesetek (`score >= threshold`) absztraktját, kizárva a vak automatizációt, és pontosítja a döntést vagy indoklást.
-
----
-
-## 2. Műveleti Lépések (Operational Flow)
-
-### 1. Lépés: Tier 1 Rangsorolás Futtatása
-
-Futtasd a projekt screening adatbázisára a modellt:
+A repó gyökeréből, ugyanazon projekt- és körnévvel futtasd. A `0.10` az alapértelmezés, a választott értéket a nyugta rögzíti.
 
 ```bash
-# Alapértelmezett küszöbérték (0.10 - konzervatív, teljes határeset-lefedettség):
-python src/ai_screener.py --project <project_slug> --threshold 0.10
-
-# Szigorúbb fókusz (0.20 feletti magas prioritású határesetek):
-python src/ai_screener.py --project <project_slug> --threshold 0.20
+python src/ai_screener.py --project "<slug>" --input "projects/<slug>/results/screening/<round>/accepted/screening_decisions.csv" --threshold 0.10 --output-dir "projects/<slug>/results/screening/<round>/nlp" --fresh-output
 ```
 
-**Kimenetek a `scratch/` mappában:**
-- `ranked_exclude_candidates.csv`: Minden kizárt rekord hasonlósági sorrendben
-- `tier2_review_queue.csv`: Kizárólag a küszöbérték feletti határesetek
+A sikeres futás együtt teszi közzé a teljes rangsort (`ranked_exclude_candidates.csv`), a küszöböt elérő várólistát (`tier2_review_queue.csv`) és a bemenethez kötött nyugtát (`ranking.json`). A már létrehozott rangsor megmarad. Pozitív referenciák hiányában nincs tanítható profil. Ezt jegyezd fel, és a kutatási terv szerinti kézi eljárást használd. Kizárások hiányában a várólista üres.
 
----
+## Tier 2 bírálat és átadás
 
-### 2. Lépés: Tier 2 LLM Határeset-Audit (Slow & Steady)
-
-Az LLM / kutató tételesen áttekinti a várólistát (`tier2_review_queue.csv`):
-- **Cím és absztrakt vizsgálata a projekt PICO/PECO kritériumai alapján.**
-- Ha az absztrakt nem zárja ki egyértelműen a bevonást (pl. nem derül ki a hipotermia státusz) ➔ **`MAYBE (Kérdőjel)`** kategóriába mozgatás full-text ellenőrzésre (*in dubio pro inclusione*).
-- Ha egyértelműen kizárandó ➔ `EXCLUDE` marad, de az indoklást orvosilag precízen rögzíteni kell (copy-paste szövegek eliminálása).
-
----
-
-### 3. Lépés: Adatbázis & PRISMA Frissítés
-
-Ha módosítás történik:
-1. A projekt kanonikus CSV állományának frissítése (`projects/<project>/data/CTM_Screening_Decisions_*.csv`).
-2. Az Excel döntési segédlet szinkronizálása:
-   ```bash
-   python scratch/sync_excel_after_tier2.py
-   ```
-3. A PRISMA Flow Report számainak frissítése (`projects/<project>/results/PRISMA_FLOW_REPORT_*.md`).
-
----
-
-## 3. Determinisztikus Verifikáció & Kapu-Ellenőrzés
-
-A szűrési revízió után kötelező a protokoll validátor és fáziskapu futtatása:
+A kör `nlp/tier2_review_queue.csv` fájljáról készíts másolatot a kör gyökerébe `tier2_decisions.csv` néven. Hagyd érintetlenül a forráslistát és az azonosító oszlopokat. A másolatban hozz létre `reviewer` és `reason` oszlopot. Minden várólistás rekordhoz a felülvizsgáló rögzíti a nevét vagy azonosítóját, az indokot és a `decision` mezőbe a döntést. A teljes szöveget igénylő tétel értéke `INCLUDE`, a megerősített kizárásé `EXCLUDE`. Az AI javaslatát a bíráló ellenőrzi. Üres várólistához csak a fejléc szükséges.
 
 ```bash
-python src/validate_protocol.py projects/<project>/data/meta_analysis_protocol_PROSPERO.md
+python .agent/scripts/screening_handoff.py revise --project "<slug>" --round "<round>"
 ```
 
-- **Elvárt eredmény:** 100/100 APPROVED, a PICO és PRISMA számok konzisztensek maradnak.
-
+Siker esetén a kör `reviewed/` mappájában olvasd a friss `screening_decisions.csv`, `full_text_candidates.csv` és `screening_counts.json` fájlokat. A jelöltlistát és a számlálókat ugyanabból a döntéssorból vezeti le a program. Az eredeti szavazatok, a kappa, a döntésváltozás és az indok visszakereshető. Ebből a változatból folytasd a teljes szövegek beszerzését.

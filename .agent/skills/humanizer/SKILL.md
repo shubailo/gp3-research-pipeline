@@ -83,3 +83,29 @@ The page lists constructions that appear more in human text than in AI text, bec
 ## Limits
 
 No text can be guaranteed to pass an AI detector. The Wikipedia page says detectors have non-trivial error rates and that humans are poor at telling the two apart. The StoryScope study found that structural choices in fiction persist after style edits, so for stories the fix has to go deeper than wording. The aim is writing that is specific, direct and in the user's voice, and that happens to avoid the known patterns.
+
+---
+
+## SCIENTIFIC MANUSCRIPT ZERO-DETECTOR & FUNNEL PROTOCOL (PTE TMI / CTM STANDARD)
+
+When drafting or humanizing biomedical and translational manuscripts (followed rigorously alongside `.agent/rules/SHUBAIL_ACADEMIC_STYLE.md` Section 7), apply these 6 empirically verified structural rules (validated at 0%–6.1% AI on ZeroGPT):
+
+1. **4-Paragraph Funnel Introduction (No Textbook Opener):**
+   - Never open Paragraph 1 with a generic biology textbook sentence (*"Maintaining homeostatic core body temperature is essential for survival..."*). Open directly with the specific physiological system or clinical syndrome under investigation.
+   - Follow a strict 4-paragraph funnel: (1) Specific system/syndrome & baseline physiology $\rightarrow$ (2) Peripheral/afferent regulation & age/disease transition $\rightarrow$ (3) Concrete experimental or clinical contradiction in prior literature $\rightarrow$ (4) Modifying factor rationale, T/1 study aim (*"In the present study, we examined..."*), and continuous-prose T/1 hypothesis (*"We hypothesized that..."*).
+2. **Zero Lists & Zero Micro-Subheadings in Manuscript Prose:**
+   - Never use numbered lists (`1.`, `2.`), bullet points, or `### 2.1.`–`### 2.7.` micro-subheadings inside the Introduction or Materials and methods. Write *Materials and methods* as 4–5 continuous narrative paragraphs.
+3. **Ban on Synonym Rotation:**
+   - Do not rotate verbs across consecutive measurement or statistical sentences (*tracked* / *registered* / *monitored* or *compared* / *analyzed* / *tested*). Repeat plain scientific verbs (*measured*, *evaluated*, *calculated*) and group statistical tests into one cohesive sentence.
+4. **Authentic Central-European Laboratory Cadence:**
+   - Avoid both stiff American textbook Latinisms (*calvarium*, *homoscedasticity*, *"With the animal secured..., X was performed, omitting Y"*) and casual conversational slang (*builds up*, *do nothing*, *was pulled out*). Use authentic Central-European physiological transitions (*"With regard to..."*, *"Concerning..."*, *"In contrast to..."*, *"All results are shown as mean ± SEM"*, *"The significance was set at the level of p < 0.05"*).
+5. **Split Multi-Claim Tail Sentences:**
+   - Split long compound sentences at the end of a paragraph (especially those combining multiple citations or mechanisms with `"and"`) into two short, separate declarative sentences (10–18 words) to prevent sliding-window perplexity contamination.
+6. **100% Citation & Self-Plagiarism Integrity:**
+   - Retain every designated citation at its exact biological claim while reconstructing sentence openings and syntax so zero verbatim phrases are copied from prior published papers.
+7. **Anti-ChatGPT Meta-Commentary & Explanatory-Glue Ban (Section 7.7):**
+   - Never insert smooth ChatGPT-style explanatory bridge sentences (*"These effects are mediated, in part, by..."*, *"This response limits..."*, *"However, changes in food intake do not fully reflect..."*, *"Once anesthesia had taken effect..."*, *"Because X directly alters..."*, *"It therefore remains unclear whether..."*); empirically this raised ZeroGPT from 6.1% to 89.2%. Achieve the 4-paragraph Funnel progression using direct, dense PTE TMI empirical sentences and authentic Central-European phrasing (*"Melanocortin producing cells..."*, *"When anesthesia took effect..."*, *"Altogether three holes were drilled..."*, *"Only those rats were included in the statistical evaluation where..."*, *"softwares"*).
+8. **Differential ZeroGPT Patching, Compact Placeholders & External Review Filter:**
+   - Preserve already 0%-white paragraphs untouched; patch ONLY yellow-highlighted sentences.
+   - Strip all bracketed AI editorial notes (`[...]`) and full meta-sentences about pending verification; use at most concise `(final group sizes: n = TBD)` inline tags.
+   - Apply external reviewer (ChatGPT) scientific/structural critiques strictly inside PTE TMI cadence, rejecting any suggested trailing `-ing` participles (`, showing/indicating...`) or Rule-of-Three lists, and split compound calorimetry/statistics sentences (`>30` words) using active T/1 transitions (*"From these gas values, we calculated..."*).

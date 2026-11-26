@@ -1,63 +1,31 @@
 ---
-description: Phase 7 workflow — Title & Abstract Screening & Dual Adjudication. NLP relevance ranking, blinded dual screening, Cohen's Kappa calculation, and conflict resolution table.
+description: Két független cím- és absztraktbírálat, Cohen-kappa, arbitráció és a teljes szöveg beszerzési listája.
 ---
 
-# /phase-7-screening — Cím & Absztrakt Szűrés & Kettős Független Arbitráció
+# /phase-7-screening — Független cím- és absztraktszűrés
 
-> **Fázis:** Phase 7 a Bővített Kutatási Folyamatban  
-> **Vezető Ágensek:** `lit-reviewer` (Szűrési Specialist) + `feasibility-judge` (Klinikai Megvalósíthatóság)  
-> **Szabvány:** Cochrane Handbook v6.5 §4.6 (Study Selection) · PRISMA 2020 Statement §8 · Cohen's Kappa ($\kappa$) Standard  
-> **Releváns Módszertani Wiki Fejezet:**  
-> • [06. Válogatás, Szűrés & Cohen's Kappa](file:///c:/Users/shuba/Desktop/Researcher%20-%20D%C3%B3ri/data/wiki/methodology/06_screening_and_selection.md)
+A koordinátor ellenőrzi a regisztráció benyújtását, az elfogadott PICO-kritériumokat és a [deduplikáció átadását](phase-6-dedup.md). A repó gyökeréből futtasd a parancsokat. A `<round>` a projekt egyedi szűrési körének neve, például `r01`.
 
----
+## Két független szavazat
 
-## 1. Célkitűzés & Ágenshatárok
+```bash
+python .agent/scripts/screening_handoff.py prepare --project "<slug>" --round "<round>"
+```
 
-A Phase 7 feladata a Phase 6-ban előállított deduplikált bibliográfiai rekordok (`deduplicated_records.csv`) szisztematikus szűrése a Phase 1-ben rögzített PICO kritériumok mentén.
-- **Vezető felelősök:**
-  - `Reviewer 1 (R1 - Klinikai/Populációs Profil):` A betegpopuláció, életkor és elsődleges kimenetelek szigorú vizsgálata.
-  - `Reviewer 2 (R2 - Módszertani/Expozíciós Profil):` Az expozíció dózisa, időtartama, a komparátor és a vizsgálati típus ellenőrzése.
-- ⛔ **Ágenshatár:** A szűrési döntések során a két független bíráló nem beszélhet össze (Zero Cross-Talk Mandate). Az inter-rater megbízhatóságot kizárólag a független döntésekből számított Cohen's Kappa ($\kappa$) statisztikával szabad igazolni.
+A `projects/<slug>/results/screening/<round>/` mappában készül az `r1.csv` és az `r2.csv`. A koordinátor külön adja át őket. Mindkét bíráló minden rekordon a teljes kritériumrendszert alkalmazza, és csak a saját ívét látja. A közös mappa hozzáférését és a bírálók személyazonosságát a koordinátor kezeli. A `reviewer` a bíráló saját azonosítója, a `decision` értéke `INCLUDE`, `EXCLUDE` vagy `UNSURE`. Az indoklás helye a `reason` oszlop. A projektet, kört, forráslenyomatot és rekordazonosítót őrizd meg.
 
----
+## Egyezés és arbitráció
 
-## 2. Műveleti Sorrend (Operational Steps)
+```bash
+python .agent/scripts/screening_handoff.py finalize --project "<slug>" --round "<round>"
+```
 
-1. **Relevancia-vezérelt NLP Prioritási Rangsorolás (Rayyan-szerű motor):**
-   - A beválogatott referencia-tanulmányokból és a PICO kulcsszavakból TF-IDF relevanciát számolunk, és prioritási sorrendbe rendezzük a rekordokat, hogy a legvalószínűbb beválogatandó cikkek kerüljenek előre:
-     ```bash
-     python src/run_pipeline.py screen-nlp <projekt_slug> --threshold 0.15
-     ```
-   - Ezzel drasztikusan csökkenthető az átnézendő irreleváns cikkek ideje és elkerülhető a téves kizárás (False Negative Bias).
+A program az arbitráció előtti szavazatokból háromkategóriás, súlyozatlan Cohen-kappát számít. A helyi kapu 0,60. Alacsony vagy nem értelmezhető kappa esetén dokumentáld a kalibrációt, és új körben ismételd meg a szűrést. Eltérő szavazat vagy közös `UNSURE` esetén az `r3.csv` tartalmazza a feloldandó tételeket. Ilyenkor a parancs hibakóddal áll meg. Egy harmadik bíráló töltse ki az azonosítóját, a végső `INCLUDE` vagy `EXCLUDE` döntést és annak indokát, majd ismételd meg ugyanazt a parancsot. Az eredeti két szavazat megmarad.
 
-2. **Kettős Független Szűrés & Inter-Rater Megbízhatóság:**
-   - A rekordok szűrése a két független algoritmus/emberi bíráló profiljával:
-     ```bash
-     python src/screen_literature.py --from-file projects/<slug>/literature/deduplicated_records.csv --p-terms "<populációs_kulcsszavak>" --e-terms "<expozíciós_kulcsszavak>" --dual-adjudicate --project <slug>
-     ```
-   - A rendszer automatikusan kiszámítja a **Cohen's Kappa ($\kappa$)** értéket:
-     - $\kappa \ge 0.80$: Kiváló egyetértés (Almost perfect agreement)
-     - $0.60 \le \kappa < 0.80$: Jó/Elfogadható egyetértés (Substantial agreement)
-     - $\kappa < 0.60$: Nem megfelelő egyetértés ➔ a szűrési kritériumok kalibrációja kötelező!
+## Átadás teljes szövegű bírálatra
 
-3. **Konfliktus-Arbitráció és Döntőbírói Táblázat:**
-   - Bármilyen discordancia esetén (R1 = INCLUDE, R2 = EXCLUDE, vagy UNSURE jelölés):
-   - A rendszer automatikusan legenerálja az arbitrációs Excel táblát:
-     `projects/<slug>/results/adjudication_conflicts.xlsx`
-   - A tételeket a harmadik független szakértő (R3 - Senior Supervisor) bírálja el a konszenzus eléréséig.
+A sikeres kör `accepted/` mappája együtt tartalmazza a `screening_decisions.csv`, `full_text_candidates.csv` és `screening_counts.json` fájlokat. Az összesítés az átnézett és kizárt rekordokat, valamint a beszerzésre továbbadott jelentéseket tartalmazza. A változatlan futás megismételhető. Megváltozott lezárt eredményhez nyiss új kört.
 
-4. **PRISMA 2020 Folyamatszámok Frissítése:**
-   - A cím és absztrakt alapján kizárt cikkek száma rögzítésre kerül a `PRISMA_FLOW_DATA.json`-ban.
-   - Előáll a **teljes szövegű vizsgálatra jogosult cikkek listája** (`full_text_candidates.csv`).
+Az opcionális [NLP-felülvizsgálatot](screening-nlp.md) az elfogadott döntések után futtasd. A teljes szövegek beszerzését, elérhetetlenségét, az alkalmassági döntést és a kizárás okát külön dokumentáld. [Adatkinyerésre](extraction-ai-read.md) a teljes szöveg alapján bevont tanulmányokat add át. A forrásjelentéseket párosítsd a megfelelő tanulmányazonosítóhoz.
 
----
-
-## 3. Záró Kapu: Phase 7 Jóváhagyás
-
-A Phase 7 sikeresen lezártnak minősül, ha:
-1. Minden deduplikált tétel elbírálásra került mindkét független ágon.
-2. A Cohen's Kappa $\kappa \ge 0.60$ (ideális esetben $\ge 0.70$).
-3. Minden konfliktus feloldásra került az arbitrációs táblában.
-4. A teljes szövegre beválogatott cikkek listája átadható a **CTM BoostR Adatkinyerés** és az **Excel Auto-Populator** számára.
-
+[Módszertani útmutató a szűréshez](../../data/wiki/methodology/06_screening_and_selection.md)

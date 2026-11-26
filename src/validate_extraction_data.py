@@ -26,7 +26,7 @@ Gates Evaluated:
        - Evaluates RoB worksheets (RoB 2, QUIPS, ROBINS-I) for domain completeness and valid ratings.
 
 Threshold:
-    Total Score >= 85/100 points AND ZERO Gate 1 Fatal Violations -> PASS (exit 0)
+    Total score >= 85/100 (90 in strict mode), no fatal issues, no Gate 2/3 errors -> PASS (exit 0)
     Otherwise -> FAIL (exit 1)
 """
 
@@ -34,6 +34,7 @@ import sys
 import os
 import re
 import json
+import math
 import argparse
 from typing import Dict, Any, List, Tuple, Optional, Set
 
@@ -119,6 +120,7 @@ class ExtractionLinter:
         self.filepath = filepath
         self.strict = strict
         self.wb: Optional[openpyxl.Workbook] = None
+        self._row_index = {}
         self.issues: List[Dict[str, Any]] = []
         self.gate1_fatal: bool = False
         
@@ -151,32 +153,23 @@ class ExtractionLinter:
             return False
         try:
             self.wb = openpyxl.load_workbook(self.filepath, data_only=True)
+            if "ORs and RRs" in self.wb.sheetnames:
+                if "ORs - RRs" in self.wb.sheetnames:
+                    raise ValueError("Two odds/risk worksheets found; consolidate the extraction.")
+                self.wb["ORs and RRs"].title = "ORs - RRs"
             return True
         except Exception as e:
             self.add_issue(1, "FATAL", "N/A", "A1", 0, "Workbook", str(e), "Readable workbook", f"Unable to parse workbook: {e}")
             self.gate1_fatal = True
             return False
 
-    def scan_rows(self, ws, start_row: int = 4, max_scan: int = 3000, empty_limit: int = 15) -> List[int]:
-        """Returns row indices of populated data rows, bounded to avoid 1M row Excel explosion."""
-        populated = []
-        empty_streak = 0
-        limit = min(ws.max_row + 1, max_scan)
-        for r in range(start_row, limit):
-            # Check first 40 columns
-            has_val = False
-            for c in range(1, min(ws.max_column + 1, 40)):
-                if ws.cell(r, c).value is not None:
-                    has_val = True
-                    break
-            if has_val:
-                populated.append(r)
-                empty_streak = 0
-            else:
-                empty_streak += 1
-                if empty_streak >= empty_limit:
-                    break
-        return populated
+    def scan_rows(self, ws, start_row: int = 4) -> List[int]:
+        """Index loaded cells once, without expanding Excel's sparse grid."""
+        if ws not in self._row_index:
+            # Normal-mode openpyxl has no public sparse iterator; iter_rows materializes blanks.
+            self._row_index[ws] = sorted({row for (row, _), cell in ws._cells.items()
+                                          if cell.value is not None})
+        return [row for row in self._row_index[ws] if row >= start_row]
 
     # --------------------------------------------------------------------------
     # GATE 1: Numeric-Only Mandate (FATAL ON NON-NUMERIC)
@@ -229,6 +222,7 @@ class ExtractionLinter:
             }
         }
 
+        has_measurement = False
         for sname, cfg in sheet_configs.items():
             if sname not in self.wb.sheetnames:
                 continue
@@ -236,9 +230,10 @@ class ExtractionLinter:
             h_row = cfg["header_row"]
             rows = self.scan_rows(ws, start_row=h_row + 1)
             
+            last_column = ws.max_column
             for r in rows:
                 for c in cfg["num_cols"]:
-                    if c > ws.max_column:
+                    if c > last_column:
                         continue
                     cell_obj = ws.cell(r, c)
                     val = cell_obj.value
@@ -249,7 +244,8 @@ class ExtractionLinter:
                     col_name = str(ws.cell(h_row, c).value or ws.cell(h_row - 1, c).value or f"Col {c}").strip()
                     
                     # Numeric types are always valid
-                    if isinstance(val, (int, float)):
+                    if type(val) in (int, float) and math.isfinite(val):
+                        has_measurement |= sname != "Basic layout"
                         continue
                     
                     # If string, analyze
@@ -259,7 +255,11 @@ class ExtractionLinter:
                     
                     # Check if it parses cleanly as float
                     try:
-                        float(val_str)
+                        numeric = float(val_str)
+                        if not math.isfinite(numeric):
+                            raise ValueError("non-finite value")
+                        cell_obj.value = numeric  # subsequent math gates use this in-memory copy
+                        has_measurement |= sname != "Basic layout"
                         # Valid numeric literal stored as string: WARN only
                         string_numeric_count += 1
                         self.add_issue(
@@ -306,6 +306,13 @@ class ExtractionLinter:
                             "Valid numeric value",
                             f"Invalid non-numeric value: '{val_str}'."
                         )
+
+        if ("Basic layout" not in self.wb.sheetnames
+                or not self.scan_rows(self.wb["Basic layout"]) or not has_measurement):
+            self.gate1_fatal = True
+            fatal_count += 1
+            self.add_issue(1, "FATAL", "Workbook", "-", 0, "Extraction", None,
+                           "Study rows and numeric outcome data", "Missing populated study layout or outcome measurements.")
 
         # Gate 1 scoring
         if self.gate1_fatal or fatal_count > 0:
@@ -381,6 +388,9 @@ class ExtractionLinter:
 
                 # Math check: Intervention
                 if isinstance(ev_i, (int, float)) and isinstance(tot_i, (int, float)):
+                    if not float(ev_i).is_integer() or not float(tot_i).is_integer():
+                        errors += 1
+                        self.add_issue(2, "ERROR", "ORs - RRs", f"M{r}:N{r}", r, "Counts", (ev_i, tot_i), "Integers", "Fractional event count or arm size.")
                     if ev_i < 0:
                         errors += 1
                         self.add_issue(2, "ERROR", "ORs - RRs", f"M{r}", r, "Events_I", ev_i, ">= 0", f"Negative event count in Intervention: {ev_i}.")
@@ -393,6 +403,9 @@ class ExtractionLinter:
 
                 # Math check: Control
                 if isinstance(ev_c, (int, float)) and isinstance(tot_c, (int, float)):
+                    if not float(ev_c).is_integer() or not float(tot_c).is_integer():
+                        errors += 1
+                        self.add_issue(2, "ERROR", "ORs - RRs", f"O{r}:P{r}", r, "Counts", (ev_c, tot_c), "Integers", "Fractional event count or arm size.")
                     if ev_c < 0:
                         errors += 1
                         self.add_issue(2, "ERROR", "ORs - RRs", f"O{r}", r, "Events_C", ev_c, ">= 0", f"Negative event count in Control: {ev_c}.")
@@ -673,7 +686,7 @@ class ExtractionLinter:
             for r_sname in available_rob:
                 ws_r = self.wb[r_sname]
                 # Start row 2 for RoB sheets
-                r_rows = self.scan_rows(ws_r, start_row=2, empty_limit=10)
+                r_rows = self.scan_rows(ws_r, start_row=2)
                 for r in r_rows:
                     study_cell = ws_r.cell(r, 1).value
                     if not study_cell or not str(study_cell).strip():
@@ -723,15 +736,21 @@ class ExtractionLinter:
     # RUNNER & REPORT GENERATOR
     # --------------------------------------------------------------------------
     def run(self) -> Dict[str, Any]:
+        self.issues.clear()
+        self._row_index.clear()
+        self.gate1_fatal = False
         if not self.load_workbook():
             self.total_score = 0
             return self.get_summary()
 
-        self.audit_gate1_numeric()
-        self.audit_gate2_mandatory_and_math()
-        self.audit_gate3_unique_author_year()
-        self.audit_gate4_taxonomy()
-        self.audit_gate5_units_and_rob()
+        try:
+            self.audit_gate1_numeric()
+            self.audit_gate2_mandatory_and_math()
+            self.audit_gate3_unique_author_year()
+            self.audit_gate4_taxonomy()
+            self.audit_gate5_units_and_rob()
+        finally:
+            self.wb.close()
 
         # Compute total
         self.total_score = (
@@ -745,7 +764,8 @@ class ExtractionLinter:
 
     def get_summary(self) -> Dict[str, Any]:
         threshold = 90 if self.strict else 85
-        passed = (self.total_score >= threshold) and (not self.gate1_fatal)
+        blocking = any(i["gate"] in (2, 3) and i["severity"] == "ERROR" for i in self.issues)
+        passed = self.total_score >= threshold and not self.gate1_fatal and not blocking
         
         return {
             "file": self.filepath,
@@ -831,27 +851,30 @@ class ExtractionLinter:
         else:
             print(f"{Colors.RED}{Colors.BOLD}🛑 DATA EXTRACTION VERDICT: REJECTED BY CTM LINTER GATES{Colors.RESET}")
             if self.gate1_fatal:
-                print(f"{Colors.RED}Gate 1 Kritikus Hiba: Szöveges/formázatlan érték található numerikus mezőben!{Colors.RESET}")
+                print(f"{Colors.RED}Gate 1 Kritikus Hiba: Hiányzó vagy érvénytelen adat.{Colors.RESET}")
             else:
-                print(f"{Colors.RED}Elért pontszám ({self.total_score}) < Elvárt küszöb ({summary['threshold']}).{Colors.RESET}")
+                print(f"{Colors.RED}Blokkoló hiba vagy elégtelen pontszám ({self.total_score}/{summary['threshold']}).{Colors.RESET}")
             print(f"{Colors.YELLOW}Javítsd a fenti cellákat, mielőtt átadod a statisztikusnak vagy a mentori bírálatra bocsátod!{Colors.RESET}")
             print("=" * 78 + "\n")
             return 1
 
 
-def resolve_project_workbook(project_slug: str) -> Optional[str]:
-    """Finds the extraction workbook for a project in projects/<slug>/data/*.xlsx."""
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    candidates = [
-        os.path.join(base_dir, "projects", project_slug, "data"),
-        os.path.join(base_dir, "projects", project_slug)
-    ]
-    for d in candidates:
-        if os.path.exists(d):
-            for fname in os.listdir(d):
-                if fname.endswith(".xlsx") and ("extraction" in fname.lower() or "template" in fname.lower()):
-                    return os.path.join(d, fname)
-    return None
+def resolve_project_workbook(project_slug: str, workspace_root: str = WORKSPACE_ROOT) -> Optional[str]:
+    """Prefer an extraction over a template; require an explicit file for ties."""
+    project = os.path.join(workspace_root, "projects", project_slug)
+    candidates = []
+    for directory in (os.path.join(project, "data"), project):
+        if not os.path.isdir(directory):
+            continue
+        for entry in os.scandir(directory):
+            name = entry.name.casefold()
+            if (entry.is_file() and name.endswith(".xlsx") and not name.startswith("~$")
+                    and ("extraction" in name or "template" in name)):
+                candidates.append(entry.path)
+    preferred = [path for path in candidates if "template" not in os.path.basename(path).casefold()] or candidates
+    if len(preferred) > 1:
+        raise ValueError("Multiple extraction workbooks; specify a file: " + ", ".join(sorted(preferred)))
+    return preferred[0] if preferred else None
 
 
 def main():
@@ -868,7 +891,10 @@ def main():
 
     wb_path = args.file
     if not wb_path and args.project:
-        wb_path = resolve_project_workbook(args.project)
+        try:
+            wb_path = resolve_project_workbook(args.project)
+        except ValueError as exc:
+            parser.error(str(exc))
         if not wb_path:
             print(f"{Colors.RED}Error: No extraction workbook found for project '{args.project}' in projects/{args.project}/data/*.xlsx{Colors.RESET}")
             sys.exit(1)

@@ -1,6 +1,7 @@
 """Statistical and epidemiological mathematical utilities."""
 from typing import Dict, Any, List, Optional
 import math
+from collections import Counter
 
 def interpret_cohens_kappa(kappa: float) -> str:
     """Returns canonical Landis & Koch (1977) interpretation for Cohen's Kappa."""
@@ -32,30 +33,27 @@ def calculate_cohens_kappa(
     R1 Include   both_include (A)      r1_only (B)
     R1 Exclude   r2_only (C)           both_exclude (D)
     """
-    total = both_include + both_exclude + r1_only + r2_only
-    if total == 0:
+    counts = (both_include, both_exclude, r1_only, r2_only)
+    if any(type(count) is not int or count < 0 for count in counts):
+        raise ValueError("Cohen's kappa requires nonnegative integer counts.")
+    total = sum(counts)
+    same_category = total == 0 or both_include == total or both_exclude == total
+    if same_category:
+        agreement = 1.0 if total else None
         return {
-            "kappa": 0.0,
-            "po": 0.0,
-            "pe": 0.0,
-            "interpretation": "Insufficient data (total=0)",
-            "total": 0,
-            "action": "Need more data"
+            "both_include": both_include, "both_exclude": both_exclude,
+            "r1_only": r1_only, "r2_only": r2_only, "total": total,
+            "kappa": None, "po": agreement, "pe": agreement,
+            "observed_agreement": agreement, "percent_agreement": "100.0%" if total else "N/A",
+            "interpretation": "Undefined: no observations or only one category.",
+            "category": "Not estimable", "action": "Report the observed counts.",
         }
 
     po = (both_include + both_exclude) / total
-
-    r1_yes = (both_include + r1_only) / total
-    r1_no = (r2_only + both_exclude) / total
-    r2_yes = (both_include + r2_only) / total
-    r2_no = (r1_only + both_exclude) / total
-
-    pe = (r1_yes * r2_yes) + (r1_no * r2_no)
-
-    if pe >= 1.0:
-        kappa = 1.0
-    else:
-        kappa = (po - pe) / (1.0 - pe)
+    expected_pairs = ((both_include + r1_only) * (both_include + r2_only)
+                      + (both_exclude + r2_only) * (both_exclude + r1_only))
+    pe = expected_pairs / total ** 2
+    kappa = ((both_include + both_exclude) * total - expected_pairs) / (total ** 2 - expected_pairs)
 
     # CTM Guidebook categorization (Page 17)
     if kappa < 0.01:
@@ -100,38 +98,43 @@ def calculate_cohens_kappa_from_lists(
 ) -> Dict[str, Any]:
     """
     Computes Cohen's kappa (κ) between two lists of decisions.
-    Binary categorization: POSITIVE (INCLUDE) vs NEGATIVE (EXCLUDE / UNSURE).
+    Recognized uncertain votes form a separate nominal category.
     """
-    if len(r1_decisions) != len(r2_decisions) or len(r1_decisions) == 0:
-        return {
-            "kappa": 0.0,
-            "cohens_kappa": 0.0,
-            "observed_agreement": 0.0,
-            "observed_agreement_pct": 0.0,
-            "chance_agreement_pct": 0.0,
-            "percent_agreement": "0.0%",
-            "total_screened": 0,
-            "interpretation": "Insufficient data"
-        }
-
-    bin_r1 = [1 if str(d).upper().startswith("INC") else 0 for d in r1_decisions]
-    bin_r2 = [1 if str(d).upper().startswith("INC") else 0 for d in r2_decisions]
-
-    both_inc = sum(1 for i in range(len(bin_r1)) if bin_r1[i] == 1 and bin_r2[i] == 1)
-    r1_only = sum(1 for i in range(len(bin_r1)) if bin_r1[i] == 1 and bin_r2[i] == 0)
-    r2_only = sum(1 for i in range(len(bin_r1)) if bin_r1[i] == 0 and bin_r2[i] == 1)
-    both_exc = sum(1 for i in range(len(bin_r1)) if bin_r1[i] == 0 and bin_r2[i] == 0)
-
-    res = calculate_cohens_kappa(both_inc, both_exc, r1_only, r2_only)
-    res["r1_includes"] = sum(bin_r1)
-    res["r2_includes"] = sum(bin_r2)
-    res["total_screened"] = res["total"]
-    res["r1_only_include"] = r1_only
-    res["r2_only_include"] = r2_only
-    res["observed_agreement_pct"] = round(res["po"] * 100, 2)
-    res["chance_agreement_pct"] = round(res["pe"] * 100, 2)
-    res["cohens_kappa"] = round(res["kappa"], 3)
-    return res
+    if len(r1_decisions) != len(r2_decisions):
+        raise ValueError("Reviewers must have paired decisions of equal length.")
+    labels = {"INCLUDE": "I", "INCLUDED": "I", "EXCLUDE": "E", "EXCLUDED": "E",
+              "UNSURE": "U", "MAYBE": "U", "UNSURE_FULLTEXT": "U"}
+    try:
+        first = [labels[str(d).strip().upper()] for d in r1_decisions]
+        second = [labels[str(d).strip().upper()] for d in r2_decisions]
+    except KeyError as exc:
+        raise ValueError(f"Unrecognized reviewer decision: {exc}") from exc
+    pairs = Counter(zip(first, second))
+    n = len(first)
+    left, right = Counter(first), Counter(second)
+    agreements = sum(pairs[c, c] for c in "IEU")
+    expected = sum(left[c] * right[c] for c in "IEU")
+    denom = n*n - expected
+    kappa = (agreements*n - expected) / denom if denom else None
+    po = agreements / n if n else None
+    pe = expected / (n*n) if n else None
+    result = calculate_cohens_kappa(pairs["I","I"], pairs["E","E"], pairs["I","E"], pairs["E","I"])
+    if left["U"] or right["U"]:
+        result.update(category="Three-category nominal agreement",
+                      action="Review unresolved decisions before final selection.")
+    result.update(
+        total=n, total_screened=n, kappa=round(kappa, 4) if kappa is not None else None,
+        cohens_kappa=round(kappa, 3) if kappa is not None else "N/A",
+        interpretation=interpret_cohens_kappa(kappa) if kappa is not None else "Not estimable",
+        observed_agreement=po, po=po, pe=pe,
+        percent_agreement=f"{100*po:.1f}%" if n else "N/A",
+        observed_agreement_pct=round(100*po, 2) if n else None,
+        chance_agreement_pct=round(100*pe, 2) if n else None,
+        r1_includes=left["I"], r2_includes=right["I"],
+        r1_only_include=left["I"] - pairs["I","I"], r2_only_include=right["I"] - pairs["I","I"],
+        both_unsure=pairs["U","U"], conflicts=n - agreements,
+    )
+    return result
 
 
 def calculate_odds_ratio(
@@ -151,8 +154,18 @@ def calculate_odds_ratio(
     c: events in control
     total_control: total in control
     """
+    for events, total in ((a, total_intervention), (c, total_control)):
+        if not all(isinstance(n, (int, float)) and not isinstance(n, bool)
+                   and math.isfinite(n) and float(n).is_integer() for n in (events, total)):
+            raise ValueError("Event counts and denominators must be finite integers.")
+        if total <= 0 or not 0 <= events <= total:
+            raise ValueError("Event counts must lie within a positive denominator.")
+    if not all(math.isfinite(v) and v > 0 for v in (z_critical, continuity_correction)):
+        raise ValueError("Invalid interval or continuity correction.")
     b = total_intervention - a
     d = total_control - c
+    if (a == 0 and c == 0) or (b == 0 and d == 0):
+        raise ValueError("This table has no event contrast in either arm.")
 
     if a == 0 or b == 0 or c == 0 or d == 0:
         a_adj = a + continuity_correction
@@ -191,8 +204,11 @@ def calculate_or_from_ci(
     """
     Recovers log_or, se, and variance from point estimate and 95% CI (e.g. reported aOR).
     """
-    if pe <= 0 or ci_min <= 0 or ci_max <= 0:
-        raise ValueError("Point estimate and confidence bounds must be strictly positive.")
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+               and math.isfinite(v) and v > 0 for v in (pe, ci_min, ci_max, z_critical)):
+        raise ValueError("Point estimate and confidence bounds must be finite and positive.")
+    if not ci_min <= pe <= ci_max or ci_min == ci_max:
+        raise ValueError("Confidence bounds must be ordered, distinct and contain the estimate.")
 
     log_or = math.log(pe)
     se = (math.log(ci_max) - math.log(ci_min)) / (2 * z_critical)
@@ -221,8 +237,8 @@ def pool_random_effects(recs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     y = np.array([r["log_or"] for r in recs], dtype=float)
     v = np.array([r["var"] for r in recs], dtype=float)
     k = len(y)
-    if k == 0:
-        return None
+    if not (np.isfinite(y).all() and np.isfinite(v).all() and (v > 0).all()):
+        raise ValueError("Meta-analysis requires finite effects and positive finite variances.")
 
     # Fixed-effects inverse-variance weights
     w_fe = 1.0 / v
@@ -247,7 +263,7 @@ def pool_random_effects(recs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     ci_min = math.exp(theta_re - 1.95996 * se_re)
     ci_max = math.exp(theta_re + 1.95996 * se_re)
     z_val = theta_re / se_re if se_re > 0 else 0.0
-    p_val = 2 * (1 - 0.5 * (1 + math.erf(abs(z_val) / math.sqrt(2))))
+    p_val = math.erfc(abs(z_val) / math.sqrt(2))
 
     i2 = max(0.0, (q_stat - df) / q_stat) * 100 if q_stat > 0 else 0.0
 

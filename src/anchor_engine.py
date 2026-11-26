@@ -21,6 +21,7 @@ import os
 import re
 import math
 import hashlib
+import json
 import datetime
 import fitz  # PyMuPDF
 
@@ -120,28 +121,42 @@ def detect_column_channel(doc, header_page_num, col_query, subcol_query=None, x_
     page = doc[p_idx]
     rects = page.search_for(col_query)
 
-    # Fallback to first words if exact string with line breaks
-    if not rects and " " in col_query:
-        words = col_query.split()
-        rects = page.search_for(" ".join(words[:2]))
-
     if not rects:
         raise ColumnChannelNotFoundError(
             f"Column header '{col_query}' not found on header page {header_page_num}"
         )
 
-    # Pick the match highest on page (smallest y0) in table header zone
-    header_rect = sorted(rects, key=lambda r: r.y0)[0]
+    if len(rects) > 1:
+        # A repeated word in prose is common. Prefer complete header lines over prose hits.
+        words = page.get_text("words")
+        lines = {}
+        for word in words:
+            lines.setdefault((word[5], word[6]), []).append(word)
+        labels = []
+        for rect in rects:
+            # A stub followed by a fraction or percentage is a data row, not a column heading.
+            right = sorted((w for w in words if w[0] >= rect.x1
+                            and abs((w[1] + w[3] - rect.y0 - rect.y1) / 2) <= 3), key=lambda w: w[0])
+            if right and re.fullmatch(r"\(?\d+(?:/\d+|(?:\.\d+)?%)\)?", right[0][4]):
+                continue
+            for line in lines.values():
+                if not any(rect.contains(fitz.Point((w[0]+w[2])/2, (w[1]+w[3])/2)) for w in line):
+                    continue
+                text = " ".join(w[4] for w in line).strip()
+                if re.fullmatch(re.escape(col_query) + r"(?:\s*\(n\s*=\s*\d+\))?", text, re.I):
+                    labels.append(rect)
+                    break
+        rects = labels or rects
 
-    # If a subcolumn is requested, find it under/within the main header span
     if subcol_query:
         sub_rects = page.search_for(subcol_query)
-        valid_sub = [
-            r for r in sub_rects
-            if r.y0 >= header_rect.y0 - 5.0 and (header_rect.x0 - 30.0 <= r.x0 <= header_rect.x1 + 30.0)
-        ]
-        if valid_sub:
-            header_rect = sorted(valid_sub, key=lambda r: r.y0)[0]
+        rects = [r for r in sub_rects if any(
+            r.y0 >= parent.y0 - 5.0 and parent.x0 - 30.0 <= r.x0 <= parent.x1 + 30.0
+            for parent in rects)]
+    if len(rects) != 1:
+        raise ColumnChannelNotFoundError(
+            f"Expected one header for {col_query!r}, subcolumn {subcol_query!r}; found {len(rects)}")
+    header_rect = rects[0]
 
     # Expand by x_padding to cover column content width
     x0 = max(0.0, header_rect.x0 - x_padding)
@@ -156,7 +171,7 @@ def detect_column_channel(doc, header_page_num, col_query, subcol_query=None, x_
     )
 
 
-def _get_row_label_text(page, rect, max_x=220.0):
+def _get_row_label_text(words, rect, max_x=220.0):
     """
     Extracts the textual label of a table row stub starting around rect.
     Preserves all words within the matched rect (e.g. '18 months' or '= 2'),
@@ -164,7 +179,7 @@ def _get_row_label_text(page, rect, max_x=220.0):
     """
     y_mid = (rect.y0 + rect.y1) / 2.0
     line_words = [
-        w for w in page.get_text("words")
+        w for w in words
         if abs((w[1] + w[3]) / 2.0 - y_mid) < 3.0 and w[0] < max_x
     ]
     line_words.sort(key=lambda w: w[0])
@@ -195,6 +210,7 @@ def find_row_band(doc, target_page_num, row_query, y_padding=1.0, parent_context
         raise RowNotFoundError(f"Page {target_page_num} out of bounds in PDF (len={len(doc)})")
 
     page = doc[p_idx]
+    page_words = page.get_text("words")
     rects = page.search_for(row_query)
 
     if not rects and " " in row_query:
@@ -218,14 +234,14 @@ def find_row_band(doc, target_page_num, row_query, y_padding=1.0, parent_context
 
         # Check words preceding rect on the same line
         preceding_words = [
-            w for w in page.get_text("words")
+            w for w in page_words
             if abs((w[1] + w[3]) / 2.0 - (r.y0 + r.y1) / 2.0) < 3.0 and w[2] < r.x0 - 2.0
         ]
         # In a table stub, the row label is not preceded by narrative prose
         if len(preceding_words) > 2:
             continue
 
-        label_text = _get_row_label_text(page, r)
+        label_text = _get_row_label_text(page_words, r)
         norm_label = re.sub(r"[^\w\s]", "", label_text).strip().lower()
 
         is_exact = (norm_label == norm_query)
@@ -245,16 +261,16 @@ def find_row_band(doc, target_page_num, row_query, y_padding=1.0, parent_context
         valid_parents = [
             r for r in parent_rects
             if r.x0 < 220.0 and len([
-                w for w in page.get_text("words")
+                w for w in page_words
                 if abs((w[1] + w[3]) / 2.0 - (r.y0 + r.y1) / 2.0) < 3.0 and w[2] < r.x0 - 2.0
             ]) <= 2
         ]
-        if valid_parents:
-            p_rect = sorted(valid_parents, key=lambda r: r.y0)[0]
-            candidate_matches = [c for c in candidate_matches if c["rect"].y0 >= p_rect.y0 - 2.0]
-        elif parent_rects:
-            p_rect = sorted(parent_rects, key=lambda r: r.y0)[0]
-            candidate_matches = [c for c in candidate_matches if c["rect"].y0 >= p_rect.y0 - 2.0]
+        if not valid_parents:
+            raise RowNotFoundError(f"Parent row {parent_context!r} not found on page {target_page_num}")
+        if len(valid_parents) != 1:
+            raise AmbiguousRowError(f"Multiple parent rows match {parent_context!r} on page {target_page_num}")
+        p_rect = valid_parents[0]
+        candidate_matches = [c for c in candidate_matches if c["rect"].y0 >= p_rect.y0 - 2.0]
 
     if not candidate_matches:
         raise RowNotFoundError(
@@ -300,7 +316,7 @@ def find_row_band(doc, target_page_num, row_query, y_padding=1.0, parent_context
     )
 
 
-def extract_cell_at_intersection(doc, col_channel, row_band, margin=1.0):
+def extract_cell_at_intersection(doc, col_channel, row_band, margin=1.0, *, cell_format="auto"):
     """
     Extracts text and values at the 2D intersection of ColumnChannel and RowBand.
     Enforces strict vertical midpoint isolation to prevent adjacent row bleeding.
@@ -356,8 +372,19 @@ def extract_cell_at_intersection(doc, col_channel, row_band, margin=1.0):
     # Extract numerical tokens
     raw_str = " ".join(w[4] for w in words).strip()
 
+    if cell_format not in ("auto", "count_percent", "mean_sd"):
+        raise ValueError(f"Unsupported cell_format: {cell_format}")
+    pair = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)\s*\(\s*(\d+(?:\.\d+)?)\s*\)", raw_str)
+    if cell_format == "mean_sd" or (cell_format == "auto" and pair and ("." in pair[1] or pair[1][0] in "+-")):
+        if not pair:
+            raise AmbiguousCellError(f"Expected a mean (SD) cell: {raw_str!r}")
+        return {"mean": float(pair[1]), "sd": float(pair[2]), "raw": raw_str,
+                "bbox": tight_bbox, "clip_rect": clip_rect}
+    if cell_format == "auto" and pair:
+        raise AmbiguousCellError(f"Specify count_percent or mean_sd for {raw_str!r}")
+
     # Check for multiple distinct n(pct) groups on the same row (e.g. compound subcolumns)
-    pct_matches = list(re.finditer(r"(\d+(?:\.\d+)?)\s*\(\s*(\d+(?:\.\d+)?)\s*%?\s*\)?", raw_str))
+    pct_matches = list(re.finditer(r"(?<![\d.−+\-])(\d+)\s*\(\s*(\d+(?:\.\d+)?)\s*%?\s*\)?", raw_str))
 
     if len(pct_matches) > 1:
         # Check if one is an event count (< 100%) and the other is denominator (100%)
@@ -375,7 +402,7 @@ def extract_cell_at_intersection(doc, col_channel, row_band, margin=1.0):
         m_pct = None
 
     if m_pct:
-        n_val = float(m_pct.group(1)) if "." in m_pct.group(1) else int(m_pct.group(1))
+        n_val = int(m_pct.group(1))
         pct_val = float(m_pct.group(2))
         pct_raw_str = m_pct.group(2)
         if "." in pct_raw_str:
@@ -404,26 +431,7 @@ def extract_cell_at_intersection(doc, col_channel, row_band, margin=1.0):
             "clip_rect": clip_rect
         }
 
-    # Check for mean (SD): e.g. "39.1 (1.4)"
-    m_mean = re.search(r"(\d+(?:\.\d+)?)\s*\(\s*(\d+(?:\.\d+)?)\s*\)", raw_str)
-    if m_mean:
-        return {
-            "mean": float(m_mean.group(1)),
-            "sd": float(m_mean.group(2)),
-            "pct_decimals": None,
-            "raw": raw_str,
-            "bbox": tight_bbox,
-            "clip_rect": clip_rect
-        }
-
-    return {
-        "raw": raw_str,
-        "n": None,
-        "pct": None,
-        "pct_decimals": None,
-        "bbox": tight_bbox,
-        "clip_rect": clip_rect
-    }
+    raise AmbiguousCellError(f"Unrecognized numeric cell: {raw_str!r}")
 
 
 # ==============================================================================
@@ -458,8 +466,14 @@ def validate_math_checksum(n, reported_pct, group_N, pct_decimals=None, toleranc
             "n_tolerance_window": None
         }
 
-    if group_N <= 0:
-        raise MathChecksumError(f"Invalid denominator group_N: {group_N}")
+    if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (n, group_N, reported_pct))
+            or not float(group_N).is_integer()
+            or group_N <= 0 or not 0 <= n <= group_N or not 0 <= reported_pct <= 100):
+        raise MathChecksumError(f"Invalid count, denominator or percentage: {n}, {group_N}, {reported_pct}")
+    if tolerance is not None and (not math.isfinite(tolerance) or tolerance < 0):
+        raise MathChecksumError("Tolerance must be finite and nonnegative")
+    if pct_decimals is not None and (type(pct_decimals) is not int or pct_decimals < 0):
+        raise MathChecksumError("Invalid percentage precision")
 
     # Determine number of decimal places d
     if tolerance is not None:
@@ -523,6 +537,18 @@ def compute_context_sha256(page, bbox, padding=25.0):
     return hashlib.sha256(context_text.encode("utf-8")).hexdigest()[:16]
 
 
+def _review_digest(datapoint):
+    evidence = {key: datapoint.get(key) for key in
+                ("study_id", "variable_canonical", "value", "sd", "group_N", "pct", "raw", "bbox",
+                 "checksum", "tamper_sha256", "status")}
+    column, row = datapoint.get("col_channel"), datapoint.get("row_band")
+    if column is not None:
+        evidence["column"] = [column.name, column.header_page, column.x0, column.x1, list(column.header_rect)]
+    if row is not None:
+        evidence["row"] = [row.name, row.target_page, row.y0, row.y1, list(row.row_rect), row.full_line_text]
+    return hashlib.sha256(json.dumps(evidence, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()
+
+
 def confirm_human_verification(datapoint, reviewer_name):
     """
     Explicit human confirmation action (Cochrane Chapter 5 requirement).
@@ -535,7 +561,8 @@ def confirm_human_verification(datapoint, reviewer_name):
     datapoint["human_confirmation"] = {
         "reviewer": str(reviewer_name).strip(),
         "timestamp": datetime.datetime.now().isoformat(),
-        "status": "CONFIRMED"
+        "status": "CONFIRMED",
+        "evidence_sha256": _review_digest(datapoint)
     }
     return datapoint
 
@@ -547,7 +574,8 @@ def check_human_confirmation_gate(datapoint):
     """
     conf = datapoint.get("human_confirmation", {})
     status = conf.get("status", "PENDING")
-    if status != "CONFIRMED":
+    if (status != "CONFIRMED" or not conf.get("reviewer") or not conf.get("timestamp")
+            or conf.get("evidence_sha256") != _review_digest(datapoint)):
         raise HumanConfirmationPendingError(
             f"Datapoint '{datapoint.get('variable_canonical')}' for study '{datapoint.get('study_id')}' "
             f"is PENDING human confirmation (reviewer={conf.get('reviewer')}). "
@@ -595,6 +623,7 @@ def extract_tabular_datapoint(doc, spec):
       - 'row_query': str
       - 'parent_context': str (optional)
       - 'group_N': int (optional, for checksum)
+      - 'cell_format': 'auto', 'mean_sd' or 'count_percent' (use for ambiguous pairs)
       - 'tolerance': float (optional, overrides precision-derived tolerance)
     """
     # 1. Detect column channel (Pillar 1)
@@ -614,7 +643,8 @@ def extract_tabular_datapoint(doc, spec):
     )
 
     # 3. Extract cell at 2D intersection
-    cell_data = extract_cell_at_intersection(doc, col_ch, row_b)
+    default_format = "count_percent" if spec.get("group_N") is not None else "auto"
+    cell_data = extract_cell_at_intersection(doc, col_ch, row_b, cell_format=spec.get("cell_format", default_format))
 
     # 4. Validate mathematical checksum (Pillar 2)
     group_N = spec.get("group_N")
@@ -635,6 +665,8 @@ def extract_tabular_datapoint(doc, spec):
         "study_id": spec.get("study_id", "Unknown"),
         "variable_canonical": spec.get("variable_canonical", spec["row_query"]),
         "value": cell_data.get("n", cell_data.get("mean", cell_data["raw"])),
+        "sd": cell_data.get("sd"),
+        "group_N": group_N,
         "pct": cell_data.get("pct"),
         "raw": cell_data["raw"],
         "bbox": [round(cell_data["bbox"].x0, 1), round(cell_data["bbox"].y0, 1),

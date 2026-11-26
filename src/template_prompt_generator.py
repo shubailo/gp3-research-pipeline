@@ -34,6 +34,7 @@ Funkciók:
 import os
 import sys
 import json
+import math
 import re
 import argparse
 from typing import Dict, List, Any, Optional, Tuple, Set
@@ -42,6 +43,7 @@ WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if WORKSPACE_DIR not in sys.path:
     sys.path.insert(0, WORKSPACE_DIR)
 
+from src.check_phase_gate import atomic_text_writer
 from src.utils.console import configure_utf8_console
 configure_utf8_console()
 
@@ -126,14 +128,18 @@ class ExtractionTemplateParser:
         ]
 
         result = {}
-        for sname in sheets_to_process:
-            if sname in wb.sheetnames:
-                ws = wb[sname]
-                fields = self._parse_sheet_structure(sname, ws)
-                if fields:
-                    result[sname] = fields
-
-        wb.close()
+        try:
+            for sname in sheets_to_process:
+                if sname in wb.sheetnames:
+                    ws = wb[sname]
+                    fields = self._parse_sheet_structure(sname, ws)
+                    if fields:
+                        result[sname] = fields
+            missing = set(sheets_to_process) - result.keys()
+            if not result or (selected_sheets and missing):
+                raise ValueError(f"No usable extraction fields for sheets: {sorted(missing)}")
+        finally:
+            wb.close()
         self._parsed_sheets = result
         return result
 
@@ -230,9 +236,11 @@ class ExtractionTemplateParser:
             elif "Comparator" in curr_r2:
                 category = "COMPARATOR_CONTROL"
 
-            is_num = any(k in leaf.lower() for k in [
-                "n0", "total", "percentage", "point", "error", "ci", "or", "se", "mean", "median", "sd"
-            ])
+            is_num = bool(re.search(
+                r"\b(n0|total|percentage|point|error|ci|se|mean|median|sd|deviation|range)\b", leaf, re.I
+            ) or leaf.strip().upper() in {"OR", "RR", "HR"})
+            if leaf.lower().startswith("type of"):
+                is_num = False
 
             plaus_key = None
             if "percentage" in leaf.lower():
@@ -342,7 +350,7 @@ class ExtractionTemplateParser:
 
     def _parse_generic_sheet(self, sheet_name: str, ws) -> List[Dict[str, Any]]:
         fields = []
-        for c in range(1, min(ws.max_column + 1, 20)):
+        for c in range(1, ws.max_column + 1):
             v = ws.cell(1, c).value or ws.cell(2, c).value or ws.cell(3, c).value
             if v:
                 leaf = str(v).strip()
@@ -382,20 +390,21 @@ class PlausibilityManager:
         project_file = os.path.join(WORKSPACE_DIR, "data", "wiki", self.project, "plausibility_ranges.json")
         template_file = os.path.join(WORKSPACE_DIR, "data", "wiki", "templates", "plausibility_ranges.template.json")
 
-        if os.path.exists(project_file):
-            try:
-                with open(project_file, "r", encoding="utf-8") as f:
-                    return json.load(f).get("ranges", {})
-            except Exception as e:
-                print(f"⚠️ Hiba a projekt plauzitási fájl olvasásakor: {e}", file=sys.stderr)
-
-        if os.path.exists(template_file):
-            try:
-                with open(template_file, "r", encoding="utf-8") as f:
-                    return json.load(f).get("ranges", {})
-            except (OSError, json.JSONDecodeError):
-                pass
-
+        for filename in (project_file, template_file):
+            if os.path.isfile(filename):
+                with open(filename, encoding="utf-8") as stream:
+                    raw = json.load(stream)
+                ranges = raw.get("ranges") if isinstance(raw, dict) else None
+                if not isinstance(ranges, dict):
+                    raise ValueError(f"Invalid plausibility ranges: {filename}")
+                for key, entry in ranges.items():
+                    if not isinstance(entry, dict):
+                        raise ValueError(f"Invalid plausibility rule: {key}")
+                    bounds = [entry[k] for k in ("min", "max") if k in entry]
+                    if (any(type(v) not in (int, float) or not math.isfinite(v) for v in bounds)
+                            or (len(bounds) == 2 and bounds[0] > bounds[1])):
+                        raise ValueError(f"Invalid plausibility bounds: {key}")
+                return ranges
         return {}
 
     def get_range(self, key: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -616,6 +625,14 @@ You are the **GP3 Canonical Extraction Engine** — an uncompromising Senior Cli
                 ]
             }
         }
+        allowed = {f["field_key"]: f for fields in self.parsed_template.values() for f in fields}
+        examples = [item for item in schema_example["extractions"] if item["field_key"] in allowed]
+        if not examples:
+            field = next(iter(allowed.values()))
+            examples = [{"field_key": field["field_key"], "sheet": field["sheet"], "variable_name": field["label"],
+                         "is_numeric": field["data_type"] == "numeric", "category": field["category"],
+                         "value": None, "verbatim_quote": "", "page": 1, "location": "", "confidence": "LOW"}]
+        schema_example["extractions"] = examples
         sections.append("```json\n" + json.dumps(schema_example, indent=2, ensure_ascii=False) + "\n```\n")
 
         # 3. Source text
@@ -645,7 +662,7 @@ You are the **GP3 Canonical Extraction Engine** — an uncompromising Senior Cli
     ) -> str:
         """Elmenti a teljes promptot egy Markdown fájlba."""
         prompts = self.generate_full_prompt(full_text, study_metadata, custom_instructions)
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         content = (
             f"# GP3 Extraction Prompt: {self.study_id}\n\n"
             f"## System Instruction\n\n{prompts['system_instruction']}\n\n"
@@ -669,10 +686,11 @@ class ExtractionResponseValidator:
     4. Átalakítás extraction_assistant.py `highlights` struktúrára
     """
 
-    def __init__(self, project: str = "meta_hyperglycaemia"):
+    def __init__(self, project: str = "meta_hyperglycaemia", template_path=None, selected_sheets=None):
         self.project = project
         self.plausibility = PlausibilityManager(project)
-        self.parser = ExtractionTemplateParser()
+        self.parser = ExtractionTemplateParser(template_path)
+        self.fields = {f["field_key"]: f for fields in self.parser.parse(selected_sheets).values() for f in fields}
 
     def validate(self, response_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -693,30 +711,48 @@ class ExtractionResponseValidator:
         ambiguities = []
 
         if not isinstance(response_data, dict):
-            return {
-                "is_valid": False,
-                "fatal_errors": ["A modell válasza nem érvényes JSON dictionary!"],
-                "warnings": [],
-                "highlights": [],
-                "ambiguities": [],
-                "summary_stats": {}
-            }
-
-        extractions = response_data.get("extractions", [])
-        if not extractions:
-            warnings.append("Az 'extractions' lista üres a modell válaszában.")
-
-        for idx, item in enumerate(extractions, 1):
+            fatal_errors.append("A modell válasza nem érvényes JSON dictionary!")
+            response_data = {}
+        extractions = response_data.get("extractions")
+        if not isinstance(extractions, list) or not extractions:
+            fatal_errors.append("A nem üres 'extractions' lista kötelező.")
+            extractions = []
+        if response_data.get("project", self.project) != self.project:
+            fatal_errors.append("Project identifier mismatch")
+        for idx, raw_item in enumerate(extractions, 1):
+            if not isinstance(raw_item, dict) or not isinstance(raw_item.get("variable_name"), str):
+                fatal_errors.append(f"Invalid extraction record at index {idx}")
+                continue
+            item = dict(raw_item)
             var_name = item.get("variable_name", f"Var_{idx}")
+            key = item.get("field_key")
+            # Historical v9 responses used a shortened intervention event column name.
+            if key == "ors_rrs.col_13_events_i":
+                key = "ors_rrs.col_13_n0_of_patients_with_event_in_i"
+            field = self.fields.get(key) if isinstance(key, str) else None
+            if not field or item.get("sheet", field["sheet"]) != field["sheet"]:
+                fatal_errors.append(f"[{var_name}] Unknown or inconsistent CTM field: {key}")
+                continue
             val = item.get("value")
-            is_num = item.get("is_numeric", False)
+            is_num = field["data_type"] == "numeric" or item.get("is_numeric") is True
             quote = item.get("verbatim_quote", "")
             location = item.get("location", "")
             page = item.get("page", 1)
             cat = item.get("category", "POPULATION_DEMO")
-            if cat not in COLOR_CATEGORIES:
+            if not isinstance(cat, str) or cat not in COLOR_CATEGORIES:
                 cat = "AMBIGUOUS_UNCONFIRMED"
-            conf = item.get("confidence", "HIGH")
+            conf = item.get("confidence", "LOW")
+            if type(page) is not int or page < 1 or not isinstance(quote, str):
+                fatal_errors.append(f"[{var_name}] Invalid source page or quote")
+                continue
+            if conf not in ("HIGH", "LOW"):
+                conf = "LOW"
+            if not isinstance(location, str) or not isinstance(item.get("notes", ""), str):
+                fatal_errors.append(f"[{var_name}] Invalid location or notes")
+                continue
+
+            if "page" not in item or not location.strip():
+                conf = "LOW"
 
             # 1. Verbatim sourcing check
             if not quote or not str(quote).strip():
@@ -727,33 +763,33 @@ class ExtractionResponseValidator:
             # 2. BoostR Numeric-Only Audit (Gate 1)
             num_val = None
             if is_num and val is not None:
-                if isinstance(val, (int, float)):
-                    num_val = float(val)
-                elif isinstance(val, str):
-                    val_clean = val.strip().lower()
-                    if val_clean in FORBIDDEN_NUMERIC_STRINGS:
-                        warnings.append(f"[{var_name}] Szöveges placeholder '{val}' numerikus mezőben (BoostR szerint null-nak kell lennie).")
-                        item["value"] = None
-                    else:
-                        # Try parsing pure float
-                        try:
-                            # Handle comma decimal
-                            parsed = float(val.replace(",", ".").replace(" ", ""))
-                            num_val = parsed
-                            item["value"] = parsed
-                            warnings.append(f"[{var_name}] Stringként kapott számérték '{val}' konvertálva float-ra: {parsed}")
-                        except ValueError:
-                            fatal_errors.append(f"[{var_name}] BoostR Gate 1 hiba: Szöveg numerikus mezőben: '{val}'")
-                            conf = "LOW"
-                            cat = "AMBIGUOUS_UNCONFIRMED"
+                if isinstance(val, str) and val.strip().lower() in FORBIDDEN_NUMERIC_STRINGS:
+                    warnings.append(f"[{var_name}] Placeholder converted to null")
+                    val = None
+                else:
+                    try:
+                        if type(val) not in (str, int, float):
+                            raise ValueError("not a number")
+                        num_val = float(val.strip().replace(",", ".") if isinstance(val, str) else val)
+                        if not math.isfinite(num_val):
+                            raise ValueError("non-finite number")
+                        if isinstance(val, str):
+                            warnings.append(f"[{var_name}] Numeric text normalized: {val}")
+                            val = num_val
+                    except (ValueError, OverflowError):
+                        fatal_errors.append(f"[{var_name}] BoostR Gate 1 hiba: invalid numeric value {val!r}")
+                        continue
 
             # 3. Plausibility validation
             plaus_key = item.get("plausibility_key")
+            if plaus_key is not None and not isinstance(plaus_key, str):
+                fatal_errors.append(f"[{var_name}] Invalid plausibility key")
+                continue
             # If not explicitly provided, try to infer from var_name (excluding dispersion metrics)
             v_lower = var_name.lower()
             is_dispersion = any(d in v_lower for d in [" sd", "sd ", "_sd", "(sd)", "standard deviation", " se", "se ", "standard error", "iqr", "diff"])
             if not plaus_key and not is_dispersion:
-                if "gestational" in v_lower or "ga" in v_lower:
+                if "gestational" in v_lower or re.search(r"\bga\b", v_lower):
                     plaus_key = "gestational_age_weeks"
                 elif "birth weight" in v_lower or "bw" in v_lower:
                     plaus_key = "birth_weight_g"
@@ -778,10 +814,10 @@ class ExtractionResponseValidator:
             h_record = {
                 "variable_name": var_name,
                 "category": cat,
-                "search_span": quote or var_name,
+                "search_span": quote,
                 "extracted_value": str(val) if val is not None else "Not reported",
                 "num_val": num_val,
-                "ctm_field": item.get("field_key", f"col_{idx}"),
+                "ctm_field": key,
                 "page": page,
                 "location": location,
                 "confidence": conf,
@@ -829,9 +865,11 @@ class ExtractionResponseValidator:
 
     def export_highlights_json(self, validated_result: Dict[str, Any], output_path: str) -> str:
         """Elmenti a validált highlights struktúrát JSON fájlba."""
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(validated_result.get("highlights", []), f, indent=2, ensure_ascii=False)
+        if not validated_result.get("is_valid"):
+            raise ValueError("Invalid extraction cannot be exported")
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        with atomic_text_writer(output_path) as f:
+            json.dump(validated_result["highlights"], f, indent=2, ensure_ascii=False, allow_nan=False)
         return output_path
 
 
@@ -861,7 +899,7 @@ def main():
         print(f"\n🔍 LLM Válasz Validálása: {args.validate_response}")
         with open(args.validate_response, "r", encoding="utf-8") as f:
             data = json.load(f)
-        validator = ExtractionResponseValidator(args.project)
+        validator = ExtractionResponseValidator(args.project, args.template, selected_sheets)
         res = validator.validate(data)
 
         print("\n" + "═" * 60)
@@ -886,6 +924,8 @@ def main():
             if len(res["warnings"]) > 10:
                 print(f"     ... és további {len(res['warnings']) - 10} figyelmeztetés.")
 
+        if not res["is_valid"] or data.get("study_id") != args.study:
+            parser.exit(1, "Invalid extraction or study identifier mismatch\n")
         if args.output_highlights:
             out_p = validator.export_highlights_json(res, args.output_highlights)
             print(f"\n  💾 Highlights JSON elmentve: {out_p}")
@@ -898,7 +938,10 @@ def main():
 
     # Szövegforrás beolvasása
     full_text = ""
-    if args.text_file and os.path.exists(args.text_file):
+    for supplied in (args.text_file, args.pdf_file):
+        if supplied and not os.path.isfile(supplied):
+            parser.error(f"Source file missing: {supplied}")
+    if args.text_file:
         with open(args.text_file, "r", encoding="utf-8", errors="replace") as f:
             full_text = f.read()
     elif args.pdf_file and os.path.exists(args.pdf_file):
@@ -909,8 +952,10 @@ def main():
             full_text = "\n\n--- PAGE BREAK ---\n\n".join(pages_text)
             print(f"   PDF beolvasva: {len(reader.pages)} oldal ({len(full_text)} karakter)")
         except Exception as e:
-            print(f"   ⚠️ Hiba a PDF olvasásakor: {e}")
+            parser.exit(1, f"PDF read failed: {e}\n")
 
+    if (args.text_file or args.pdf_file) and not full_text.strip():
+        parser.error("The supplied full text is empty")
     if not full_text:
         full_text = f"[FULL-TEXT PLACEHOLDER FOR {args.study}: Illeszd be a cikk teljes szövegét vagy táblázatait ide]"
 

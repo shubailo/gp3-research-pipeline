@@ -1,0 +1,161 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
+<html>
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>OKFŐ - EFF | Publikus adatbázis</title>
+
+    <link href='https://fonts.googleapis.com/css?family=Source+Sans+Pro&subset=latin,latin-ext' rel='stylesheet' type='text/css'>
+    <link href='https://fonts.googleapis.com/css?family=Roboto&subset=latin,latin-ext' rel='stylesheet' type='text/css'>
+    <link href='https://fonts.googleapis.com/css?family=PT+Sans&subset=latin,latin-ext' rel='stylesheet' type='text/css'>
+    <link href='https://fonts.googleapis.com/css?family=Roboto+Condensed&subset=latin,latin-ext' rel='stylesheet' type='text/css'>
+    <link href='https://fonts.googleapis.com/css?family=Ubuntu+Condensed&subset=latin,latin-ext' rel='stylesheet' type='text/css'>
+
+    <link href="favicon.ico" rel="shortcut icon" type="image/vnd.microsoft.icon"/>
+
+    <link rel="stylesheet" type="text/css" href="page.css">
+    <link rel="stylesheet" type="text/css" href="captcha/QapTcha.jquery.css">
+    <script type="text/javascript" src="captcha/jquery.js"></script>
+    <script type="text/javascript" src="captcha/jquery-ui.js"></script>
+    <script type="text/javascript" src="captcha/jquery.ui.touch.js"></script>
+    <script type="text/javascript" src="captcha/QapTcha.jquery.js"></script>
+    <script>
+        $(document).ready(function () {
+            $('.QapTcha').QapTcha({
+                autoSubmit: false,
+                autoRevert: true,
+                PHPfile: 'captcha/Qaptcha.jquery.php'
+            });
+
+            $('#doktip').change(function () {
+                $.ajax({
+                    type: "POST",
+                    url: "ajax.php?type=" + $('#doktip').val(),
+                    success: function (data) {
+                        $('#selectDIV').html(data);
+                    }
+                })
+            })
+            if ($('#searchresultTABLE').height() != '' || $('#searchresultTABLE').height() > 0) {
+                if ($('#searchresultTABLE').height() != '' || $('#searchresultTABLE').height() > 0) {
+                    $('body').height($('#searchresultTABLE').height() + 15);
+                } else {
+                    if ($('#searchresultTABLE').height() < 450) {
+                        $('body').height(450);
+                    }
+                }
+            }
+        });
+
+        function IsNumeric(sText) {
+            var ValidChars = "0123456789";
+            var IsNumber = true;
+            var Char;
+            for (i = 0; i < sText.length && IsNumber == true; i++) {
+                Char = sText.charAt(i);
+                if (ValidChars.indexOf(Char) == -1) {
+                    IsNumber = false;
+                }
+            }
+            return IsNumber;
+        }
+
+        function nyomtat(id) {
+            var screenH = screen.height;
+            var screenW = screen.width;
+            var w = 765;
+            var h = 700;
+            var fromLeft = parseInt((screenW - w) / 2);
+            var fromTop = 0;
+            window.open('nyomtathato.php', '', 'status = 0, height = ' + h + ', width = ' + w + ', scrollbars=1, resizable =0, statusbar=0, left=' + fromLeft + ',top=' + fromTop);
+        }
+
+        function pdf_general(id) {
+            var screenH = screen.height;
+            var screenW = screen.width;
+            var w = 765;
+            var h = 700;
+            var fromLeft = parseInt((screenW - w) / 2);
+            var fromTop = 0;
+            window.open('pdf_export.php', '', 'status = 0, height = ' + h + ', width = ' + w + ', scrollbars=1, resizable =0, statusbar=0, left=' + fromLeft + ',top=' + fromTop);
+        }
+
+        var legordulomenu = '';
+
+        function legordulo(tipus) {
+
+        }
+    </script>
+</head>
+
+<body>
+<div id="content">
+    <div id="header">
+        <div id="textlogo">Alap- és Működési kereső</div>
+        <div id="logo"></div>
+    </div>
+    <div id="greenline"></div>
+    <div id="maincontent">
+        <div id="lefcolumn">
+            <!--KERESŐ FORM-->
+                        <form name="FORMkeres" id="FORMkeres" method="post" action="index.php">
+                <br>Név típusa:<br><select name="nevtip">
+                    <option value="1">Saját családi és utónév</option>
+                    <option value="2">Születési név</option>
+                    <option value="3">Eü. tev. során használt név</option>
+                </select>
+                <br>Név:<br><select name="drtip" style="width:45px">
+                    <option value=""></option>
+                    <option value="Dr. ">Dr.</option>
+                </select><input name="nev" type="text" id="nev"><br>
+                Nyilvántartási szám:<br><input name="szam" id="szam" type="text"><br>
+                Alapnyilvántartás típus:
+                <br><select name="doktip" id="doktip">
+                    <option value="">-Kérjük válasszon-</option>
+                    <option value="1">Orvos/fogorvos</option>
+                    <option value="2">Fogorvos</option>
+                    <option value="3">Gyógyszerész</option>
+                    <option value="4">Klinikai végzettség</option>
+                    <option value="5">Egészségügyi szakdolgozó</option>
+                </select><br><br>
+                <div id="selectDIV"></div>
+                <div class="QapTcha"></div>
+                <br><br>
+                <br>
+                <br>
+                <input type="submit" name="ok" id="ok" value="Keresés">
+                <input type="hidden" name="check" id="check" value="1">
+                <input type="hidden" name="tipus" value="1">
+            </form>
+            <!--KERESŐ FORM VÉGE-->
+        </div>
+        <div id="rightcolumn">
+            <script>
+    function adatlap(dokazon) {
+        document.getElementById('dokazon').value = dokazon;
+        document.getElementById('searchFORM').submit();
+    }
+</script>
+<form name="searchFORM" id="searchFORM" method="post" action="index.php">
+    <table width="100%" border="0" cellpadding="0" cellspacing="0" align="center" id="searchresultTABLE">
+            </table>
+    <input type="hidden" name="dokazon" id="dokazon" value="">
+</form>
+        </div>
+    </div>
+    <div id="greenline"></div>
+    <div id="footer">
+        Országos Kórházi Főigazgatóság
+        <br>
+        1085 Budapest, Horánszky utca 15. | 1444 Budapest, Pf. 270. | telefon: +36 1 919-0343
+        <br>
+        1085 Budapest, Horánszky utca 24. | 1444 Budapest, Pf. 270. | telefon: + 36 1 411 1146
+        <br>
+        központi telephely: 1125 Budapest, Diós árok 3. | telefon: +36 1 356 1522
+        <br><br>
+
+        Adószám: 15845883-2-43 | Számlaszám: 10032000-00362241-00000000<br>
+        Felnőttképzési engedélyszám: E/2021/000181| Felnőttképzési nyilvántartási szám: B/2020/002798
+    </div>
+</div>
+</body>
+</html>

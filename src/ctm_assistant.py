@@ -38,6 +38,10 @@ def print_kappa_report(results: Dict[str, Any]):
     print(f"  - Reviewer 1 Only (Disagreed):  {results['r1_only']}")
     print(f"  - Reviewer 2 Only (Disagreed):  {results['r2_only']}")
     print("-" * 70)
+    if results["kappa"] is None:
+        print(f"Observed agreement: {results['percent_agreement']}")
+        print(f"Cohen's kappa: N/A. {results['interpretation']}")
+        return
     print(f"Observed Agreement (Po): {results['po']:.4f} ({results['po']*100:.2f}%)")
     print(f"Expected Agreement (Pe): {results['pe']:.4f} ({results['pe']*100:.2f}%)")
     print(f"Cohen's Kappa (κ):       {results['kappa']:.4f}")

@@ -1,119 +1,25 @@
 ---
-description: Structured brainstorming for research idea generation in basic/translational medicine and meta-analysis. Explores multiple novel topic ideas before protocol development.
+description: Kutatási ötletek összehasonlítása ellenőrizhető keresési adatokkal és az összevonhatóság előzetes vizsgálatával.
 ---
 
-# /brainstorm - Structured Research Idea Exploration
+# /brainstorm — Kutatási ötletek
 
-$ARGUMENTS
+A felkérésből indulj ki. Rögzítsd a problémát, a célpopulációt vagy modellt és az elérhető erőforrásokat. A témaválasztáshoz használd a [FINER útmutatót](../../data/wiki/methodology/02_topic_selection_finer.md), a [klinikai kérdés kereteit](../../data/wiki/methodology/03_clinical_question_frameworks.md) és a [keresési módszertant](phase-2-search.md).
 
----
+## Előzetes bizonyíték
 
-## 🔴 CRITICAL RULES
+Alakíts ki 3–5 elkülönülő ötletet a kérés hatókörében. Mindegyikhez adj hipotézist, vizsgálati típust, elsődleges végpontot, előnyt és kivitelezési kockázatot. Szisztematikus áttekintésnél rögzítsd a PubMed- és a PROSPERO-keresés dátumát, kifejezését, forrását és eredményét. A korlátozott találati lista csak előszűrés. Elérhetetlen szolgáltatás vagy hiányzó napló esetén az újdonság **nyitott**. Előzetes FINER-pontszámhoz add meg a forrást és az értékelőt.
 
-1. **Meta-Analysis Guidance:** If the user's request involves a meta-analysis or systematic review, you MUST read and apply the guidelines in `TM/META_ANALYSIS_BRAINSTORMING_SKILL.md`. Refer to other markdown files in the `TM/` folder if specific methodological details (like PICO, search strategies, inclusion criteria) are needed.
+Kvantitatív szintézisre javasolt ötletnél az adott témához rögzítsd a forrással ellenőrzött végpontot, időablakot, PMID-eket és kohorszazonosítókat. A `docs/ideas/<topic>/poolability_matrix.json` a [3. fázis mátrixsémáját](phase-3-feasibility.md) követi. A repó gyökeréből futtasd az előellenőrzést.
 
----
-
-## Purpose
-
-This command activates BRAINSTORM mode for structured research idea exploration tailored to medical researchers (basic science, translational medicine, or meta-analysis). Use when you need to generate and evaluate novel research topics before committing to a full study protocol, data collection, or systematic review search strategy.
-
----
-
-## Behavior
-
-When `/brainstorm` is triggered:
-
-1. **Understand the clinical/scientific goal**
-   - What is the clinical problem or knowledge gap we are addressing?
-   - What is the target population/model (e.g., PICO framework, in vitro models)?
-   - What are the available resources (datasets, lab capabilities, clinical cohorts)?
-
-2. **Pre-screen and Validate Novelty + Feasibility via Literature Search**
-   - Brainstorm initial topic concepts internally.
-   - **MANDATORY:** Search PubMed and academic sources (using `search_web` or the `pubmed-database` science plugin, or by instructing use of `python src/literature_search.py "<QUERY>" --max-results 50`) to verify if the study has already been done.
-   - Discard or refine ideas that are heavily covered in existing literature. Ensure the proposed study fills a verified knowledge gap.
-   - **MANDATORY POOLABILITY PRE-CHECK (GP3 Rule):** For any meta-analysis or systematic review idea, verify that at least 3 primary studies exist reporting the exact same primary outcome before recommending the idea. If fewer than 3 poolable primary studies are identified, flag the idea as **POOLABILITY RISK: LOW** and either recommend expanding the PICO or suggest an alternative study design (e.g., scoping review, individual cohort study). Do NOT recommend a meta-analysis topic that will fail the Phase 3 Poolability Gate.
-   - **PROSPERO Duplicate Check:** Confirm no ongoing identical review exists on PROSPERO (prospero.york.ac.uk) before presenting an idea as novel.
-
-3. **Present validated research options**
-   - Provide **3-5 distinct, literature-validated research topic ideas**
-   - Provide a mix of study types (e.g., Basic Science, Translational, Systematic Review/Meta-analysis) depending on the prompt
-   - Detail the hypotheses and methodologies
-   - Assign a **Novelty Score (1-10)** based on the findings from your literature search
-
-4. **Mentor Review (Hegyi & Garami)**
-   - Automatically consult `mentor-hegyi` to evaluate the clinical/translational impact, FINER criteria, and PICO format.
-   - Automatically consult `mentor-garami` to evaluate the physiological mechanism and methodological rigor.
-   - Integrate their feedback and 1-10 evaluation matrices into the output.
-
-5. **Compare and recommend**
-   - Summarize the scientific tradeoffs across the proposed ideas
-   - Give a strong recommendation with scientific and practical reasoning
-
----
-
-## Output Format
-
-```markdown
-## 🧠 Brainstorm: [Clinical/Scientific Topic]
-
-### Context
-[Brief problem statement / Knowledge gap identification]
-
----
-
-### Idea 1: [Research Title / Concept]
-**Type:** [Basic Science / Translational / Meta-analysis / Clinical]
-[Description of the proposed study design, methodology, and primary objective]
-
-💡 **Novelty Score: [1-10]/10** - [Brief justification of why it is novel (e.g., "First to combine X and Y," or "Uses emerging methodology to address legacy debate")]
-
-✅ **Pros:**
-- [Clinical or Scientific impact]
-- [Feasibility / Methodological advantage]
-
-❌ **Cons:**
-- [Methodological challenge / Confounding risks]
-- [Resource, time, or ethical constraints]
-
-📊 **Feasibility / Effort:** Low | Medium | High
-
-🧑‍🏫 **Mentor Verdicts (1-10 Scale)**
-- **Prof. Hegyi (Translational/Clinical):** [Brief impression]
-  - *Utility*: [X], *Feasibility*: [X], *Novelty*: [X], *Problem Solving*: [X]
-- **Dr. Garami (Methodological/Mechanistic):** [Brief impression]
-  - *Mechanistic Plausibility*: [X], *Measurement Quality*: [X], *Heterogeneity*: [X], *Bias Risk*: [X]
-
----
-
-*(Generate 3-5 Ideas following the above format)*
-
----
-
-## 🔬 Recommendation
-
-**Idea [X]** because [scientific / practical reasoning based on current literature gaps, clinical relevance, and feasibility].
-
-Which research direction would you like to explore further to develop a full protocol or search strategy?
+```bash
+python .agent/scripts/planning_evidence.py poolability --topic "<topic>"
 ```
 
----
+A `PASS` legalább három külön, megfelelő kohorszra utal az adott mátrix alapján. Két kohorsz `WARN`, a hiányzó mátrix `PENDING`. Csak a `PASS` ad sikeres kilépési kódot. Részletes auditmegjegyzésnél olvasd el, mely sor maradt ki. Elégtelen bizonyíték esetén jelöld az összevonhatósági kockázatot, és ismertesd a reális alternatívát. Narratív vagy alapkutatási ötletnél a saját tervhez illő megvalósíthatóságot vizsgáld.
 
-## Examples
+## Döntés és átadás
 
-```
-/brainstorm meta-analysis topics for neonatal sepsis antibiotics
-/brainstorm translational approaches to gut-brain axis in Parkinson's
-/brainstorm basic science models for CRISPR off-target effects in T-cells
-/brainstorm novel biomarkers for early detection of preeclampsia
-```
+Ötletenként mutasd meg a forrást, a verifikáció állapotát, a várható hasznot és a fennmaradó kockázatot. Mentori pontszámot csak valóban megkapott, azonosítható bírálatból idézz. Előzetes szakmai kérdéseket a [klinikai](../agents/mentor-hegyi.md) és [módszertani](../agents/mentor-garami.md) szerephez irányíthatsz. A [formális bírálatnak](phase-4-mentors.md) külön fázisa van.
 
----
-
-## Key Principles
-
-- **Science first** - Focus on testable hypotheses, strong rationales, and well-defined research questions.
-- **PICO-aware** - Structure clinical or systematic review ideas around Population, Intervention, Comparison, and Outcome frameworks.
-- **Honest methodological tradeoffs** - Do not hide the complexity of data collection, heterogeneity in meta-analyses, or complex lab validations.
-- **Defer to the researcher** - Provide thoroughly reasoned ideas, but let the principal investigator make the final decision.
+A kutató által kiválasztott ötletet a bizonyítékfájlok útvonalával, a témához használt azonosítóval és a nyitott kérdésekkel add át a [tervezésnek](plan.md).

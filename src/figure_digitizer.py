@@ -87,7 +87,9 @@ class AxisCalibration:
             )
 
         self.scale = scale
-        self.reference_points = reference_points
+        self.reference_points = [dict(point) for point in reference_points]
+        if not math.isfinite(max_residual_pct) or max_residual_pct < 0:
+            raise CalibrationResidualExceededError("Invalid residual threshold")
         self.max_residual_pct_threshold = max_residual_pct
 
         # Perform regression: coord = a * transformed_val + b
@@ -99,6 +101,8 @@ class AxisCalibration:
         for pt in reference_points:
             val = float(pt["value"])
             coord = float(pt["coord"])
+            if not all(map(math.isfinite, (val, coord))):
+                raise CalibrationResidualExceededError("Reference points must be finite")
             if self.scale == "log":
                 if val <= 0:
                     raise InvalidAxisScaleError(f"Log scale values must be strictly positive, got {val}")
@@ -108,6 +112,8 @@ class AxisCalibration:
             transformed_vals.append(t_val)
             coords.append(coord)
 
+        if min(len(set(transformed_vals)), len(set(coords))) < 3:
+            raise InsufficientCalibrationPointsError("Three distinct calibration ticks are required")
         n = len(reference_points)
         mean_t = sum(transformed_vals) / n
         mean_c = sum(coords) / n
@@ -119,6 +125,8 @@ class AxisCalibration:
             raise CalibrationResidualExceededError("Collinear / identical reference values provided.")
 
         self.slope = ss_tc / ss_tt  # a
+        if not math.isfinite(self.slope) or self.slope == 0:
+            raise CalibrationResidualExceededError("Axis cannot be inverted")
         self.intercept = mean_c - self.slope * mean_t  # b
 
         # Compute residuals
@@ -142,6 +150,8 @@ class AxisCalibration:
 
     def coord_to_value(self, coord):
         """Converts coordinate (pt/pixel) to physical value."""
+        if not math.isfinite(float(coord)):
+            raise InvalidAxisScaleError("Non-finite coordinate")
         transformed = (float(coord) - self.intercept) / self.slope
         if self.scale == "log":
             return math.exp(transformed)
@@ -196,10 +206,10 @@ def extract_forest_plot_datapoint(
       - series: str (e.g. 'Hyperglycemia vs Normoglycemia')
       - mode: 'VECTOR' or 'RASTER'
     """
-    point_val = round(x_calibration.coord_to_value(point_coord), 2)
-    ci_low_val = round(x_calibration.coord_to_value(ci_low_coord), 2)
-    ci_high_val = round(x_calibration.coord_to_value(ci_high_coord), 2)
-
+    if not math.isfinite(cross_check_tolerance) or cross_check_tolerance < 0:
+        raise ValueError("Invalid text cross-check tolerance")
+    point_val, ci_low_val, ci_high_val = (
+        x_calibration.coord_to_value(c) for c in (point_coord, ci_low_coord, ci_high_coord))
     # Invariant Check: ci_low <= point <= ci_high
     if not (ci_low_val <= point_val <= ci_high_val):
         raise InconsistentConfidenceIntervalError(
@@ -212,41 +222,38 @@ def extract_forest_plot_datapoint(
     # Cross-check against reported text if available
     cross_check_res = {
         "text_reported": reported_text,
-        "within_tolerance": True,
+        "within_tolerance": None,
         "status": "DIGITIZED_ONLY_UNCONFIRMED"
     }
 
     if reported_text:
         # Regex to parse reported point and CI: e.g. "aOR 2.52; 95% CI 1.10-5.77" or "2.52 (1.10 - 5.77)"
-        m = re.search(
-            r"(\d+(?:\.\d+)?)\s*(?:;\s*(?:95%\s*)?CI|\s*\(|\s*\[)?\s*(\d+(?:\.\d+)?)\s*[-–—,\s]+\s*(\d+(?:\.\d+)?)",
-            reported_text
-        )
-        if m:
-            rep_point = float(m.group(1))
-            rep_low = float(m.group(2))
-            rep_high = float(m.group(3))
+        number = r"([+-]?(?:\d+(?:\.\d+)?|\.\d+))"
+        pattern = (number + r"\s*(?:;\s*(?:95\s*%\s*)?CI\s*[:=]?|[, ]*\(|[, ]*\[)\s*"
+                   + number + r"\s*(?:[-–—,]|\bto\b)\s*" + number)
+        matches = list(re.finditer(pattern, reported_text.replace("−", "-"), re.I))
+        if len(matches) != 1:
+            raise CrossCheckMismatchError("Reported point and interval are missing or ambiguous")
+        reference = tuple(map(float, matches[0].groups()))
+        if not reference[1] <= reference[0] <= reference[2]:
+            raise CrossCheckMismatchError("Reported confidence interval is inconsistent")
+        observed = (point_val, ci_low_val, ci_high_val)
+        for label, value, expected in zip(("point", "lower CI", "upper CI"), observed, reference):
+            # Near zero, half a pixel and the calibration residual bound absolute precision.
+            if not math.isclose(value, expected, rel_tol=0,
+                                abs_tol=max(abs(expected)*cross_check_tolerance,
+                                            x_calibration.compute_value_uncertainty(expected))):
+                raise CrossCheckMismatchError(f"{label}: digitized {value:g}, reported {expected:g}")
+        cross_check_res = {"text_reported": reported_text, "parsed_point": reference[0],
+                           "parsed_ci": list(reference[1:]), "within_tolerance": True,
+                           "relative_diff_pct": (100 * abs(point_val-reference[0]) / abs(reference[0])
+                                                 if reference[0] else None),
+                           "status": "VERIFIED_AGAINST_TEXT"}
 
-            # Check point estimate relative difference
-            rel_diff = abs(point_val - rep_point) / rep_point
-            if rel_diff > cross_check_tolerance:
-                raise CrossCheckMismatchError(
-                    f"Digitized point {point_val} deviates from reported text {rep_point} "
-                    f"by {rel_diff * 100.0:.2f}% > {cross_check_tolerance * 100.0}% tolerance!"
-                )
-
-            cross_check_res = {
-                "text_reported": reported_text,
-                "parsed_point": rep_point,
-                "parsed_ci": [rep_low, rep_high],
-                "within_tolerance": True,
-                "relative_diff_pct": round(rel_diff * 100.0, 2),
-                "status": "VERIFIED_AGAINST_TEXT"
-            }
-
-    # Context SHA-256
-    context_str = f"{spec['study_id']}:{spec['figure_label']}:{point_val}:{ci_low_val}:{ci_high_val}"
-    context_sha = hashlib.sha256(context_str.encode("utf-8")).hexdigest()[:16]
+    evidence = [spec, x_calibration.scale, x_calibration.reference_points, point_coord, ci_low_coord, ci_high_coord]
+    context_sha = hashlib.sha256(json.dumps(evidence, sort_keys=True, allow_nan=False).encode()).hexdigest()[:16]
+    # Remove numerical inversion noise while retaining small positive ratios.
+    point_val, ci_low_val, ci_high_val = (float(format(x, ".15g")) for x in (point_val, ci_low_val, ci_high_val))
 
     result = {
         "study_id": spec["study_id"],
@@ -264,7 +271,7 @@ def extract_forest_plot_datapoint(
         "calibration": {
             "x_axis": {
                 "scale": x_calibration.scale,
-                "reference_points": x_calibration.reference_points,
+                "reference_points": [dict(pt) for pt in x_calibration.reference_points],
                 "max_residual_pct_of_range": round(x_calibration.max_residual_pct, 3)
             }
         },
@@ -305,11 +312,13 @@ def render_digitizer_crop(
     Renders the figure crop with calibration ticks and digitized point overlay.
     Provides auditable visual evidence for human confirmation.
     """
+    if type(page_num) is not int or not 1 <= page_num <= len(doc):
+        raise ValueError("Figure page is outside the document")
     page = doc[page_num - 1]
     crop_rect = fitz.Rect(figure_bbox)
 
     pix = page.get_pixmap(clip=crop_rect, dpi=150)
     if out_path:
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
         pix.save(out_path)
     return pix

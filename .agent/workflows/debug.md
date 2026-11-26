@@ -1,103 +1,31 @@
 ---
-description: Debugging command. Activates DEBUG mode for systematic problem investigation.
+description: Pipeline-hiba reprodukciója azonosított projekten, javítás és célzott regressziós próba.
 ---
 
-# /debug - Systematic Problem Investigation
+# /debug — Hibakeresés
 
 $ARGUMENTS
 
----
+Rögzítsd a projektet, a tényleges parancsot, a munkakönyvtárat, a bemenetet, a várt és a kapott eredményt, valamint a kilépési kódot. Válaszd külön az alkalmazás hibáját egy hiányzó előfeltételtől. A [státusz](status.md) más eredményt adhat nyitott fáziskapura és hibás regiszterre.
 
-## Purpose
+## Reprodukció
 
-This command activates DEBUG mode for systematic investigation of issues, errors, or unexpected behavior.
+Készíts kisméretű mintát. Állapot- vagy kimenetírással járó esetben a reprodukciót önálló ideiglenes munkaterületen futtasd. A projektkapu próbájánál a minta tartalmazza a saját `data/project_state.json` fájlját és a hozzá tartozó `projects/<slug>/` könyvtárat. A repó gyökeréből olvasd ki a minta első hibás kapuját:
 
----
-
-## Behavior
-
-When `/debug` is triggered:
-
-1. **Gather information**
-   - Error message
-   - Reproduction steps
-   - Expected vs actual behavior
-   - Recent changes
-
-2. **Form hypotheses**
-   - List possible causes
-   - Order by likelihood
-
-3. **Investigate systematically**
-   - Test each hypothesis
-   - Check logs, data flow
-   - Use elimination method
-
-4. **Fix and prevent**
-   - Apply fix
-   - Explain root cause
-   - Add prevention measures
-
----
-
-## Output Format
-
-```markdown
-## 🔍 Debug: [Issue]
-
-### 1. Symptom
-[What's happening]
-
-### 2. Information Gathered
-- Error: `[error message]`
-- File: `[filepath]`
-- Line: [line number]
-
-### 3. Hypotheses
-1. ❓ [Most likely cause]
-2. ❓ [Second possibility]
-3. ❓ [Less likely cause]
-
-### 4. Investigation
-
-**Testing hypothesis 1:**
-[What I checked] → [Result]
-
-**Testing hypothesis 2:**
-[What I checked] → [Result]
-
-### 5. Root Cause
-🎯 **[Explanation of why this happened]**
-
-### 6. Fix
-```[language]
-// Before
-[broken code]
-
-// After
-[fixed code]
+```bash
+python src/check_phase_gate.py --project "<slug>" --status --strict-artifacts --json --state-file "<fixture-state>"
 ```
 
-### 7. Prevention
-🛡️ [How to prevent this in the future]
+A JSON `status`, `first_failure`, `workflow` és `detail` mezőiből indulj ki. Hibás regiszternél a `detail` magyarázza a leállást. Nyitott kapunál az eredményt az adott projekt lemezes bizonyítékával vesd össze. A státuszpróba csak olvas.
+
+## Javítás és igazolás
+
+Kövesd a hibás bemenet útját az olvasótól az eredményig. Minden feltevéshez egy megfigyelést vagy célzott próbát rendelj. A hibát reprodukáló teszttel őrizd meg az eredeti bemenetet vagy annak szintetikus megfelelőjét. Python-projektben a repó gyökeréből ugyanazt a konkrét tesztesetet futtasd a javítás előtt és után:
+
+```bash
+python -B .agent/scripts/run_workflow_test.py --file "<test-file>" --case "<case>"
 ```
 
----
+A reprodukció akkor igazolt, ha a javítás előtt a várt hibajelenség miatt bukott. Elírt tesztnév, importhiba és kizárólag kihagyott teszt nem igazol reprodukciót. A javítás után ellenőrizd a visszatérési értéket, a tényleges fájltartalmat és a kapcsolódó meglévő teszteket. Más technológiához használd a projekt saját tesztparancsát.
 
-## Examples
-
-```
-/debug login not working
-/debug API returns 500
-/debug form doesn't submit
-/debug data not saving
-```
-
----
-
-## Key Principles
-
-- **Ask before assuming** - get full error context
-- **Test hypotheses** - don't guess randomly
-- **Explain why** - not just what to fix
-- **Prevent recurrence** - add tests, validation
+Az átadásban szerepeljen a tünet, az igazolt gyökérok, a fájl és szimbólum, a javítás diffje, a két futás eredménye és minden még nyitott külső függőség.

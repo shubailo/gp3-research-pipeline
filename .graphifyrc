@@ -1,0 +1,9 @@
+# GP3 Medical Research Pipeline — Root Graphify Configuration
+viz_node_limit=5000
+query_budget=3000
+query_depth=3
+language.r=r
+language.R=r
+language.md=markdown
+language.py=python
+language.ps1=powershell

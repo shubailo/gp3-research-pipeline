@@ -1,81 +1,32 @@
 ---
-description: Preview server start, stop, and status check. Local development server management.
+description: Helyi HTML-riport előnézetének indítása, állapotellenőrzése, leállítása és újraindítása.
 ---
 
-# /preview - Preview Management
+# /preview — helyi előnézet
 
-$ARGUMENTS
+A `/preview` vagy `/preview status` az előzőleg indított példány állapotát mutatja. A `start`, `check`, `stop` és `restart` műveletek ugyanarra a példányra vonatkoznak.
 
----
+## Indítás
 
-## Task
+1. Válaszd ki az előnézethez tartozó HTML-fájlt és a hozzá szükséges erőforrásokat. A `<preview-dir>` ezek külön exportkönyvtára. A teljes tároló és a kutatási projekt gyökere érzékeny állományokat is tartalmazhat. Ellenőrizd a könyvtár és a belépőfájl létezését. Ha az adott alkalmazás saját fejlesztői szervert igényel, a projektjében megadott indítási parancsot és címet használd.
+2. A tároló gyökeréből indíts. Statikus exportnál válassz helyi portot (0 esetén a rendszer keres szabad portot), és a következő parancsot futtasd külön, vezérelhető terminálmunkamenetben. Helyettesítsd a két jelölést.
 
-Manage preview server: start, stop, status check.
+   ```bash
+   python .agent/scripts/preview_export.py serve --port <port> --directory "<preview-dir>"
+   ```
 
-### Commands
+3. Jegyezd meg a futtató **munkamenet- vagy folyamatfogantyúját**, a könyvtárat, a tényleges portot és a belépőfájl URL-kódolt útvonalát. A foglalt portot a szerver indulási hibával jelzi. Ilyenkor hagyd futni a port tulajdonosát, és próbálj másik szabad portot.
 
-```
-/preview           - Show current status
-/preview start     - Start server
-/preview stop      - Stop server
-/preview restart   - Restart
-/preview check     - Health check
-```
+## Állapot és elérhetőség
 
----
-
-## Usage Examples
-
-### Start Server
-```
-/preview start
-
-Response:
-🚀 Starting preview...
-   Port: 3000
-   Type: Next.js
-
-✅ Preview ready!
-   URL: http://localhost:3000
-```
-
-### Status Check
-```
-/preview
-
-Response:
-=== Preview Status ===
-
-🌐 URL: http://localhost:3000
-📁 Project: C:/projects/my-app
-🏷️ Type: nextjs
-💚 Health: OK
-```
-
-### Port Conflict
-```
-/preview start
-
-Response:
-⚠️ Port 3000 is in use.
-
-Options:
-1. Start on port 3001
-2. Close app on 3000
-3. Specify different port
-
-Which one? (default: 1)
-```
-
----
-
-## Technical
-
-Auto preview uses `auto_preview.py` script:
+A `status` először a megőrzött folyamatfogantyút ellenőrzi. Élő folyamatnál a `check` a konkrét fájlt kéri le. A `<url-path>` perjellel kezdődik, például `/index.html`. A Python-próba a statikus szerverhez tartozik.
 
 ```bash
-python .agent/scripts/auto_preview.py start [port]
-python .agent/scripts/auto_preview.py stop
-python .agent/scripts/auto_preview.py status
+python .agent/scripts/preview_export.py check --port <port> --path "<url-path>"
 ```
 
+Csak élő saját példány és 200-as fájlválasz esetén közölj kész URL-t. A 404 a fájlútvonal hibája. Kapcsolódási hibánál ellenőrizd a folyamat kimenetét. Elveszett fogantyúnál a cím elérhetősége és a folyamat tulajdonosa külön jelentendő.
+
+## Leállítás és újraindítás
+
+A `stop` a megőrzött saját terminálban küld Ctrl+C jelet, vagy a saját gyermekfolyamat fogantyúját állítja le. Várd meg a folyamat kilépését. Az ismételt leállítás a már leállt állapotot adja vissza. A `restart` ezután ugyanazzal a könyvtárral és kért porttal indít, majd megismétli a fájlellenőrzést. Ismeretlen folyamatot a portszám alapján ne állíts le.
