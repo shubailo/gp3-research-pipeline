@@ -40,7 +40,7 @@ A Phase 1 feladata a klinikai probléma transzlációs hipotézissé formálása
 5. **Projekt Állapot Rögzítése:**
    - A projekt saját `projects/<slug>/PROJECT.md` fájljában rögzítsd a hipotézist, a kutató által igazolt adatokat és a háromrészes narratívát. A részletes átadás helye `projects/<slug>/docs/hypothesis_and_suffering.md`.
    - A `data/project_state.json` nyilvántartásban a `projects.<slug>.pico` mezői: `population`, `intervention_exposure`, `comparator`, `outcome`, `title`. A kiválasztott kutatási keret indokolja az egyes mezők alkalmazhatóságát.
-   - A kapu a `projects.<slug>.gates.phase_1` három logikai értékét olvassa: `pico_defined`, `title_formula_valid`, `suffering_narrative_present`. Mindegyiket a hozzá tartozó projektanyag ellenőrzése után állítsd be. A kapu önmagában csak a jelzőket vizsgálja. Programozott frissítéskor a közös `state_write_lock` alatt olvasd újra az állapotot, majd `save_state` segítségével csak a kiválasztott projekt változásait mentsd.
+   - A kapu a `projects.<slug>.gates.phase_1` három logikai értékét olvassa: `pico_defined`, `title_formula_valid`, `suffering_narrative_present`. Mindegyiket a hozzá tartozó projektanyag ellenőrzése után állítsd be. A kapu külön ellenőrzi mind az öt PICO-mező nem üres szövegértékét és a saját projekt nem üres hipotézisdokumentumát. Elfogadott korábbi hely a projekt gyökerében a PHASE_1_HYPOTHESIS_AND_SUFFERING.md. A szakmai tartalom jóváhagyása a kutató feladata. Programozott frissítéskor a közös `state_write_lock` alatt olvasd újra az állapotot, majd `save_state` segítségével csak a kiválasztott projekt változásait mentsd.
 
 ---
 
@@ -52,6 +52,6 @@ A fázis lezárása és a továbblépés KIZÁRÓLAG a determinisztikus linter s
 python src/check_phase_gate.py --project "<slug>" --target-phase 2
 ```
 
-- **Siker feltétele:** Kilépési kód: `0` (az 1. fázis mindhárom ellenőrzése sikeres).
+- **Siker feltétele:** Kilépési kód: `0` (mindhárom kutatói jelzés, az öt mező és a dokumentum ellenőrzése sikeres).
 - **Kimeneti dokumentum:** `projects/<slug>/docs/hypothesis_and_suffering.md`.
 - **Következő lépés:** [`/phase-2-search`](phase-2-search.md) indítása.

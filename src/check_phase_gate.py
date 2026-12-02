@@ -557,13 +557,49 @@ def _validate_mentor_review_json(
     return True, data, f"{expected_mentor.capitalize()} független JSON audit OK (session={session_id}, {total}/40)"
 
 
-def evaluate_phase_1(gates: Dict[str, Any]) -> List[Tuple[bool, str, str]]:
+EVIDENCE_LABELS = {
+    "attestation": "Kutatói dokumentáció · mentett jelzés, a rögzítő személye nincs igazolva",
+    "stored_result": "Korábban rögzített eredmény",
+    "program": "Programellenőrzés ebben a futásban",
+    "combined": "Rögzített adat és programellenőrzés",
+    "not_applicable": "Nem alkalmazandó"
+}
+
+
+class EvidenceCheck(tuple):
+    """Preserve the three-value gate API while recording the basis of a result."""
+    def __new__(cls, passed, title, detail, source="program", basis="Az aktuális állapot vagy projektfájl ellenőrzése"):
+        check = super().__new__(cls, (passed, title, detail))
+        check.source = source
+        check.basis = basis
+        return check
+
+
+def evaluate_phase_1(gates, pico, project_id, workspace_root) -> List[Tuple[bool, str, str]]:
     p1 = gates.get("phase_1", {})
-    return [
-        (p1.get("pico_defined", False), "PICO keretrendszer definiálása", "P, I/E, C, O elemek pontos megadása"),
-        (p1.get("title_formula_valid", False), "Kanonikus PICO Címformula", "'Investigating the effect of [E] on [O] in [P]' forma"),
-        (p1.get("suffering_narrative_present", False), "3-as Szenvedés Narratíva", "Beteg morbiditás, Családi teher, Klinikai remény számszerűsítése")
+    checks = [
+        EvidenceCheck(p1.get("pico_defined", False), "PICO keretrendszer definiálása", "P, I/E, C, O elemek pontos megadása", "attestation", "pico_defined"),
+        EvidenceCheck(p1.get("title_formula_valid", False), "Kanonikus PICO Címformula", "'Investigating the effect of [E] on [O] in [P]' forma", "attestation", "title_formula_valid"),
+        EvidenceCheck(p1.get("suffering_narrative_present", False), "3-as Szenvedés Narratíva", "Beteg morbiditás, Családi teher, Klinikai remény számszerűsítése", "attestation", "suffering_narrative_present")
     ]
+    for key in ("population", "intervention_exposure", "comparator", "outcome", "title"):
+        value = pico.get(key) if isinstance(pico, dict) else None
+        present = isinstance(value, str) and bool(value.strip())
+        checks.append(EvidenceCheck(present, f"PICO · {key}", "Kitöltve" if present else "Hiányzó vagy üres szöveg",
+                                    "program", f"pico.{key}"))
+    projects = Path(workspace_root).resolve() / "projects"
+    folder = projects / project_id if project_id else None
+    document = None
+    if folder and folder.resolve() == folder and folder.parent == projects:
+        for relative in ("docs/hypothesis_and_suffering.md", "PHASE_1_HYPOTHESIS_AND_SUFFERING.md"):
+            path = folder / relative
+            if path.resolve().is_relative_to(folder) and path.is_file() and path.stat().st_size:
+                document = relative
+                break
+    checks.append(EvidenceCheck(document is not None, "Hipotézisdokumentum",
+                                document or "Hiányzó vagy üres hipotézisdokumentum",
+                                "program", "docs/hypothesis_and_suffering.md vagy PHASE_1_HYPOTHESIS_AND_SUFFERING.md"))
+    return checks
 
 
 def evaluate_phase_2(
@@ -580,9 +616,9 @@ def evaluate_phase_2(
     prec_msg = f"{prec_count} db elemzett precedens metaanalízis (Elvárt: >=10, vagy >=5 explicit indoklással)"
 
     results = [
-        (prec_ok, "Precedens Metaanalízisek Elemzése (3-lépcsős kulcs)", prec_msg),
-        (not p2.get("boolean_not_used", True), "Boole 'NOT' Tilalom ellenőrzése", "Tilos a 'NOT' operátor használata a keresési stringekben"),
-        (p2.get("pubmed_verified", False), "Élő PubMed és PROSPERO verifikáció", "Élő lekérdezés lefutott, fehér folt igazolva")
+        EvidenceCheck(prec_ok, "Precedens Metaanalízisek Elemzése (3-lépcsős kulcs)", prec_msg, "stored_result", "precedent_count és precedent_limit_justification · küszöb a mentett értékeken"),
+        EvidenceCheck(not p2.get("boolean_not_used", True), "Boole 'NOT' Tilalom ellenőrzése", "Tilos a 'NOT' operátor használata a keresési stringekben", "attestation", "boolean_not_used"),
+        EvidenceCheck(p2.get("pubmed_verified", False), "Élő PubMed és PROSPERO verifikáció", "Élő lekérdezés lefutott, fehér folt igazolva", "stored_result", "pubmed_verified · korábbi keresés jelzése")
     ]
 
     if strict_artifacts and project_id:
@@ -666,7 +702,8 @@ def evaluate_phase_3(
         ),
         workspace_root,
     )
-    if strict_artifacts or (matrix_path and os.path.isfile(matrix_path)):
+    use_matrix = strict_artifacts or (matrix_path and os.path.isfile(matrix_path))
+    if use_matrix:
         from validate_protocol import validate_poolability_matrix
         if matrix_path and os.path.isfile(matrix_path):
             m_status, m_msg, _, _ = validate_poolability_matrix(matrix_path)
@@ -677,16 +714,16 @@ def evaluate_phase_3(
             pool_msg = f"Hiányzik a kötelező poolability_matrix.json artefaktum ({matrix_path})!"
 
     results = [
-        (poolable_ok, "Poolability Gate (Biostatisztikai Megvalósíthatóság)", pool_msg),
-        (p3.get("confounder_matrix_defined", False), "Előre Specifikált Confounder Mátrix", "Biológiai zavaró tényezők és illesztett becslések prioritása"),
-        (p3.get("missing_covariates_under_30_pct", False), "Hiányzó Kovariánsok Feasibility Korlátja", "<70% riportolású változók kizárva a meta-regresszióból")
+        EvidenceCheck(poolable_ok, "Poolability Gate (Biostatisztikai Megvalósíthatóság)", pool_msg, ("program" if use_matrix else "stored_result"), ("poolability_matrix.json" if use_matrix else "identical_outcome_study_count")),
+        EvidenceCheck(p3.get("confounder_matrix_defined", False), "Előre Specifikált Confounder Mátrix", "Biológiai zavaró tényezők és illesztett becslések prioritása", "attestation", "confounder_matrix_defined"),
+        EvidenceCheck(p3.get("missing_covariates_under_30_pct", False), "Hiányzó Kovariánsok Feasibility Korlátja", "<70% riportolású változók kizárva a meta-regresszióból", "attestation", "missing_covariates_under_30_pct")
     ]
 
     # Pre-Flight Data & Modeling Audit Gate (ha kohorsz/empirikus adatok vannak jelen)
     if p3.get("has_cohort_data", False) or p3.get("data_integrity_audit_required", False):
         audit_passed = p3.get("data_integrity_audit_passed", False)
         audit_msg = "Audit sikeresen lefutott (TRIPOD+AI, szivárgás és kollinearitás kizárva)" if audit_passed else "Audit kötelező vagy megbukott! Futtasd: python src/audit_data_integrity.py"
-        results.append((audit_passed, "Pre-Flight Adatintegritási és Modellezési Kapu (audit_data_integrity.py)", audit_msg))
+        results.append(EvidenceCheck(audit_passed, "Pre-Flight Adatintegritási és Modellezési Kapu (audit_data_integrity.py)", audit_msg, "stored_result", "data_integrity_audit_passed"))
 
     # CTM BoostR Extraction Data Linter Gate (Phase 3 -> 4 kötelező feltétel)
     wb_path = _resolve_path(p3.get("extraction_file"), workspace_root)
@@ -733,7 +770,7 @@ def evaluate_phase_4(
     socratic_done = p4.get("socratic_questions_answered", False)
 
     hash_ok = True
-    hash_msg = "A hipotézis (PICO) sértetlen a mentori bírálat óta."
+    hash_msg = "A hipotézis lenyomata egyezik a zárral." if locked_hash else "Nincs összevethető hipotéziszár."
     if locked_hash:
         if current_hash != locked_hash:
             hash_ok = False
@@ -744,11 +781,11 @@ def evaluate_phase_4(
             hash_msg = "Hiányzó SHA-256 állapot-zár lenyomat!"
 
     results = [
-        (hegyi_locked, "Mentor Hegyi Független Zárolt Pontozás (4D CTM Mátrix)", "Klinikai Hasznosság, Megvalósíthatóság, Újszerűség, Problémamegoldás"),
-        (garami_locked, "Mentor Garami Független Zárolt Pontozás (4D Méréstan)", "Mechanizmus, Mérés minőség, Heterogenitás védelem, Torzítás"),
-        (reconciled, "Explicit Rekonciliációs Kör lezárása", "Mentorok reflexiója rögzítve, kezdeti pont nem íródott át"),
-        (socratic_done, "Szókratészi Kérdések Kutatói Megválaszolása", "Mindkét mentor blokkoló kérdése feloldva a kutató által"),
-        (hash_ok, "SHA-256 Állapot-Zár Integritás", hash_msg)
+        EvidenceCheck(hegyi_locked, "Mentor Hegyi Független Zárolt Pontozás (4D CTM Mátrix)", "Klinikai Hasznosság, Megvalósíthatóság, Újszerűség, Problémamegoldás", "attestation", "hegyi_score_locked"),
+        EvidenceCheck(garami_locked, "Mentor Garami Független Zárolt Pontozás (4D Méréstan)", "Mechanizmus, Mérés minőség, Heterogenitás védelem, Torzítás", "attestation", "garami_score_locked"),
+        EvidenceCheck(reconciled, "Explicit Rekonciliációs Kör lezárása", "Mentorok reflexiója rögzítve, kezdeti pont nem íródott át", "attestation", "reconciliation_round_completed"),
+        EvidenceCheck(socratic_done, "Szókratészi Kérdések Kutatói Megválaszolása", "Mindkét mentor blokkoló kérdése feloldva a kutató által", "attestation", "socratic_questions_answered"),
+        EvidenceCheck(hash_ok, "SHA-256 Állapot-Zár Integritás", hash_msg, ("program" if locked_hash or not hash_ok else "not_applicable"), "zárolt és újraszámított hipotézislenyomat")
     ]
 
     if strict_artifacts and project_id:
@@ -771,7 +808,7 @@ def evaluate_phase_4(
             for valid, review, mentor in ((h_ok, h_data, "Hegyi"), (g_ok, g_data, "Garami")):
                 if valid and review:
                     approved = str(review["verdict"]).strip().upper() in {"ACCEPTED", "APPROVED"}
-                    results.append((approved, f"{mentor}: mentori jóváhagyás", str(review["verdict"])))
+                    results.append(EvidenceCheck(approved, f"{mentor}: mentori jóváhagyás", str(review["verdict"]), "combined", "a mentor rögzített verdiktjének programozott ellenőrzése"))
                     if "reviewed_hypothesis_hash" in review:
                         results.append((review["reviewed_hypothesis_hash"] == current_hash,
                                         f"{mentor}: bírált hipotézis egyezése", "Az értékelt változat SHA-256 lenyomata"))
@@ -809,7 +846,8 @@ def evaluate_phase_5(
         os.path.join("projects", project_id, "PROTOCOL.md") if project_id else "PROTOCOL.md"
     )
     resolved_proto = _resolve_path(raw_proto, workspace_root)
-    pfile_exists = bool(p5.get("protocol_file_exists", False)) and bool(resolved_proto and os.path.isfile(resolved_proto))
+    protocol_on_disk = bool(resolved_proto and os.path.isfile(resolved_proto))
+    pfile_exists = bool(p5.get("protocol_file_exists", False)) and protocol_on_disk
     lscore = p5.get("linter_score", 0)
     minimum = 90 if strict_artifacts else 70
     lscore_ok = lscore >= minimum
@@ -817,9 +855,9 @@ def evaluate_phase_5(
 
     pfile_msg = f"Fájl: {raw_proto}" if pfile_exists else f"HIÁNYZIK a lemezen vagy nincs jóváhagyva: {raw_proto}"
     results = [
-        (pfile_exists, "PROTOCOL.md / PROSPERO dokumentum megléte", pfile_msg),
-        (lscore_ok, f"Determinisztikus Linter Pontszám (Elért: {lscore}/100)", f"Küszöbérték: >= {minimum} pont szükséges a release-hez"),
-        (cver, "PMID Idézettség- és Halucináció-ellenőrzés", "citation_verifier.py sikeresen lefutott")
+        EvidenceCheck(pfile_exists, "PROTOCOL.md / PROSPERO dokumentum megléte", pfile_msg, "combined", f"protocol_file_exists={p5.get('protocol_file_exists', False)}, fájl a lemezen={protocol_on_disk}"),
+        EvidenceCheck(lscore_ok, f"Determinisztikus Linter Pontszám (Elért: {lscore}/100)", f"Küszöbérték: >= {minimum} pont szükséges a release-hez", "stored_result", "linter_score · mentett pontszám összevetése a küszöbbel"),
+        EvidenceCheck(cver, "PMID Idézettség- és Halucináció-ellenőrzés", "citation_verifier.py sikeresen lefutott", "stored_result", "citation_verified")
     ]
 
     if strict_artifacts and project_id:
@@ -905,6 +943,15 @@ def check_artifact_owner(gate, project_id, workspace_root):
             raise ValueError(f"{key}: az útvonal nem a kiválasztott projekté ({project_id}).")
 
 
+def gate_hypothesis_hash(project):
+    # Malformed PICO must be reported by the individual field checks.
+    pico = project.get("pico", {})
+    if not isinstance(pico, dict) or any(not isinstance(pico.get(key, ""), str)
+            for key in ("population", "intervention_exposure", "comparator", "outcome", "title")):
+        return ""
+    return project_hypothesis_hash(project)
+
+
 def check_target_phase(
     project_data: Dict[str, Any],
     target_phase: int,
@@ -920,12 +967,12 @@ def check_target_phase(
 
     effective_strict = strict_artifacts or (project_data.get("pipeline_version") == "v2")
     gates = project_data.get("gates", {})
-    current_hash = project_hypothesis_hash(project_data)
+    current_hash = gate_hypothesis_hash(project_data)
     locked_hash = project_data.get("locked_hypothesis_hash")
 
     context = dict(project_id=project_id, strict_artifacts=effective_strict, workspace_root=workspace_root)
     evaluators = (
-        partial(evaluate_phase_1, gates),
+        partial(evaluate_phase_1, gates, project_data.get("pico"), project_id, workspace_root),
         partial(evaluate_phase_2, gates, **context),
         partial(evaluate_phase_3, gates, **context),
         partial(evaluate_phase_4, gates, current_hash, locked_hash, **context),
@@ -943,9 +990,11 @@ def check_target_phase(
                     check_artifact_owner(gates.get("phase_3", {}), project_id, workspace_root)
             checks = evaluate()
             # JSON strings such as "false" must not count as affirmative evidence.
-            checks = [(passed is True, title, detail) for passed, title, detail in checks]
+            checks = [EvidenceCheck(check[0] is True, *check[1:], check.source, check.basis)
+                      if isinstance(check, EvidenceCheck) else EvidenceCheck(check[0] is True, *check[1:])
+                      for check in checks]
         except (OSError, TypeError, ValueError, AttributeError) as exc:
-            checks = [(False, f"Phase {phase}: hibás állapot vagy artefaktum", str(exc))]
+            checks = [EvidenceCheck(False, f"Phase {phase}: hibás állapot vagy artefaktum", str(exc))]
         results.append((PHASE_ROUTES[phase - 1][0], checks))
     return all(ok for _, checks in results for ok, _, _ in checks), results
 
@@ -1196,8 +1245,9 @@ def project_status(args):
                                                     strict_artifacts=args.strict_artifacts, workspace_root=str(root))
             report["status"] = "ready" if passed else "blocked"
             for number, (heading, checks) in enumerate(groups, 1):
-                failures = [dict(check=title, detail=detail) for ok, title, detail in checks if not ok]
-                items = [dict(passed=ok, check=title, detail=detail) for ok, title, detail in checks]
+                items = [dict(passed=c[0], check=c[1], detail=c[2], evidence_source=c.source, evidence_basis=c.basis)
+                         for c in checks]
+                failures = [{k: v for k, v in item.items() if k != "passed"} for item in items if not item["passed"]]
                 report["checks"].append(dict(phase=number, heading=heading, passed=not failures, items=items))
                 if failures and report["first_failure"] is None:
                     _, workflow, roles = PHASE_ROUTES[number - 1]
@@ -1206,7 +1256,7 @@ def project_status(args):
             version = str(project.get("protocol_version") or "")
             released = re.fullmatch(r"v?([0-9]+)(?:\.[0-9]+)+", version, re.I)
             lock = project.get("locked_hypothesis_hash")
-            if released and int(released[1]) >= 1 and lock and lock != project_hypothesis_hash(project):
+            if released and int(released[1]) >= 1 and lock and lock != gate_hypothesis_hash(project):
                 report.update(status="amendment_review", workflow=None, roles=["orchestrator"],
                               detail="A kiadott protokoll hipotézise eltér a zárolt értéktől. --check-amendment")
     except (OSError, TypeError, ValueError, AttributeError) as exc:
@@ -1220,6 +1270,7 @@ def project_status(args):
             print(f"{'✔' if group['passed'] else '✘'} {group['heading']}")
             for item in group["items"]:
                 print(f"  [{'PASS' if item['passed'] else 'FAIL'}] {item['check']} — {item['detail']}")
+                print(f"      {EVIDENCE_LABELS[item['evidence_source']]} · {item['evidence_basis']}")
         if report.get("detail"):
             print(report["detail"])
         if report.get("workflow"):
@@ -1368,7 +1419,7 @@ def run_gate_command(args: argparse.Namespace) -> None:
         handle_amendment_check(proj, project_id, data, args)
         return
 
-    current_hash = project_hypothesis_hash(proj)
+    current_hash = gate_hypothesis_hash(proj)
 
     # Hash update command
     if args.update_hash:

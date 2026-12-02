@@ -118,6 +118,22 @@ class ProjectRouting(unittest.TestCase):
         except ValueError:
             self.fail(f"Expected one JSON document: {result.stdout[:400]} / {result.stderr[:200]}")
 
+    def test_status_reports_evidence_for_every_gate(self):
+        report = self.report(self.status())
+        groups = [group["items"] for group in report["checks"]]
+        for items in groups:
+            for item in items:
+                self.assertTrue(item["evidence_basis"])
+                self.assertIn(item["evidence_source"], {"attestation", "stored_result", "program", "combined", "not_applicable"})
+        self.assertEqual(groups[0][0]["evidence_source"], "attestation")
+        self.assertEqual(groups[1][0]["evidence_source"], "stored_result")
+        self.assertEqual(groups[2][0]["evidence_source"], "program")
+        self.assertEqual(groups[4][0]["evidence_source"], "combined")
+        self.assertEqual(report["first_failure"]["evidence_source"], "program")
+        human = self.invoke("run_pipeline.py", "status", "trial")
+        self.assertIn("pico_defined", human.stdout)
+        self.assertIn("Programellenőrzés", human.stdout)
+
     def test_status_selects_named_project_and_reports_selection_errors(self):
         for selector in (["trial"], ["--project", "trial"]):
             report = self.report(self.invoke("run_pipeline.py", "status", *selector, "--json"))

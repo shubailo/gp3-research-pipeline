@@ -31,3 +31,5 @@ A rövid `python src/run_pipeline.py status "<slug>"` ugyanazt a projektkaput h�
 | `error` | Ismeretlen projekt vagy olvashatatlan állapot · JSON-ban 2, szöveges módban 1 |
 
 A fájlból olvasott `stored_phase` és az ellenőrzött `phase` eltérhet. A státuszlekérdezés csak olvas. A kutatási terv jelenlétéből vagy egy szerepleírásból önmagában nem következik, hogy feladat fut.
+
+Minden kapusornál olvasd el a bizonyíték forrását és alapját (JSON: `evidence_source`, `evidence_basis`). Az attestation kutatói vagy mentori jelzés, a stored_result korábban mentett eredmény, a program az aktuális futás ellenőrzése, a combined a kétféle bizonyítékot kapcsolja össze. A not_applicable esetében a feltétel még nem alkalmazandó. A mentett jelzésből a személyazonosság nem állapítható meg.

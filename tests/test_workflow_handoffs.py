@@ -127,6 +127,7 @@ class WorkflowHandoffs(unittest.TestCase):
 
     def test_phase_one_state_location_is_consumed_by_the_gate(self):
         self.bootstrap()
+        (self.workspace / "projects/trial/docs/hypothesis_and_suffering.md").write_text("# Hypothesis", encoding="utf8")
         document = self.document("phase-1-hypothesis")
         paths = re.findall(r"\x60(projects\.<slug>\.(?:pico|gates\.phase_1))\x60", document)
         self.assertEqual(set(paths), {"projects.<slug>.pico", "projects.<slug>.gates.phase_1"})
@@ -148,6 +149,29 @@ class WorkflowHandoffs(unittest.TestCase):
         self.assertNotIn("✘ Phase 1", status.stdout)
         self.assertEqual(self.registry_data()["projects"]["control"], self.other)
 
+    def test_phase_one_requires_fields_and_project_document(self):
+        self.bootstrap()
+        state = self.registry_data()
+        project = state["projects"]["trial"]
+        project["gates"]["phase_1"] = dict.fromkeys(project["gates"]["phase_1"], True)
+        project["pico"] = dict.fromkeys(("population", "intervention_exposure", "comparator", "outcome", "title"), "fixture")
+        command = self.command("phase-1-hypothesis", "python src/check_phase_gate.py")
+        save_state(str(self.registry), state)
+        self.assertEqual(self.run_cli(command).returncode, 1)
+        path = self.workspace / "projects/trial/PHASE_1_HYPOTHESIS_AND_SUFFERING.md"
+        path.touch()
+        self.assertEqual(self.run_cli(command).returncode, 1)
+        path.write_text("# Fixture", encoding="utf8")
+        self.assertEqual(self.run_cli(command).returncode, 0)
+        for key in project["pico"]:
+            with self.subTest(key=key):
+                project["pico"][key] = None if key == "outcome" else "  "
+                save_state(str(self.registry), state)
+                result = self.run_cli(command)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"PICO · {key}", result.stdout)
+                project["pico"][key] = "fixture"
+
     def test_phase_two_search_and_receipt_open_only_the_matching_gate(self):
         self.bootstrap()
         for relative in (".agent/scripts/planning_evidence.py", ".agent/workflows/plan.md"):
@@ -165,6 +189,7 @@ class WorkflowHandoffs(unittest.TestCase):
                                    outcome="In-hospital mortality", title="Investigating the effect of E on mortality in a fixture population")
             project["gates"]["phase_1"] = dict.fromkeys(project["gates"]["phase_1"], True)
             save_state(str(self.registry), data)
+        (self.workspace / "projects/trial/docs/hypothesis_and_suffering.md").write_text("# Hypothesis", encoding="utf8")
         first = self.run_cli(self.command("phase-1-hypothesis", "python src/check_phase_gate.py"))
         self.assertEqual(first.returncode, 0, first.stdout)
         args = self.command("phase-2-search", "python src/literature_search.py")

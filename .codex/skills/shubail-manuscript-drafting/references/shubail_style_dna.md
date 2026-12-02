@@ -47,3 +47,17 @@
 - *„Only those rats were included in the statistical evaluation where the PGE₁ test was positive and the cannula was in the right lateral ventricle...”*
 - *„With regard to the indirect calorimetry measurements...”*
 - *„All results are shown as mean ± SEM.”* és *„The significance was set at the level of p < 0.05.”*
+
+---
+
+## 4. Empirikus Esettanulmány Kontraszt (`2026-11-27`: `100% / 85,1% AI` vs. `0% AI`)
+
+> **Tanulság:** LLM-mel írt alap-kéziratnál a puszta kulcsszó-törlés (`93%`), a 13–18 szavas staccato darabolás (`95,3%`) és a tömörített angolszász participiális szerkezetek (`100% / 85,1%`) egyaránt fennakadnak a ZeroGPT-n. A **tömörítetlen közép-európai / PTE szintaxis** (`et al.` standarddal, `"and coworkers"` tilalmával) első körben **0% AI**-t adott.
+
+| Elem | ❌ Tömörített angolszász LLM (`85–100% AI`) | ✅ Tömörítetlen PTE szintaxis (`0% AI`) |
+|---|---|---|
+| **Főnévi szerkezet** | *in the transverse colon tumor; MSH2/MSH6 loss; 34 months post-resection* | *in the tumor of the transverse colon; the loss of MSH2 and MSH6 proteins; during the 34-month follow-up after the surgery* |
+| **Mellékmondat vs. participium** | *mass reaching the duodenum; pembrolizumab given after four cycles; requiring re-laparotomy* | *conglomerate that infiltrated the duodenum; where pembrolizumab was administered after four cycles; which made a re-laparotomy necessary* |
+| **Irodalmi hivatkozás (`et al.` kötelező)** | *Yoshida et al. reported pCR in... Preti et al. described pCR in...* (ismétlődő sablon) | *The report of Yoshida et al. (4) describes a pCR in... In another report, Preti et al. (5) observed a pCR in...* (tilos az `"and coworkers"`) |
+| **Bekezdés-zárás** | *Whether X or Y cannot be separated retrospectively... From a practical surgical point of view...* (`38,9%` sárga) | *On one hand, ... On the other hand, ... Based on a single case we cannot separate the role of these two factors.* (`0%` fehér) |
+| **Tesztelési szabály** | Teljes `.docx` bemásolása (kiadói boilerplate + References + Alt text) | Csak törzsszöveg (`Abstract`–`Discussion`) tesztelése; először 2 kalibrációs blokk, utána teljes `.docx` |

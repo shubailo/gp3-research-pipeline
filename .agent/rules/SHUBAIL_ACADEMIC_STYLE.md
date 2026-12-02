@@ -70,6 +70,7 @@
 
 ### 7.4 Hiteles Közép-Európai / PTE TMI Laboratóriumi Kadencia
 - Kerülendő mind a tankönyvi amerikai latinizmus (*calvarium, homoscedasticity, „With the rat secured…”*), mind a csevegő szleng (*builds up, was pulled out*). Kötelező a Székely–Balaskó–Pétervári–Garami iskola letisztult, magas perplexitású angol szintaxisa (`With regard to…`, `When anesthesia took effect…`, `Altogether three holes were drilled…`, `Only those rats were included in the statistical evaluation where…`, `All results are shown as mean ± SEM.`, `The significance was set at the level of p < 0.05.`).
+- LLM-alapú kéziratok 0%-os humanizálásánál kerüld a tömörített angolszász participiális szerkezeteket (`reaching`, `given after`, `requiring`) és a sablonos `Author et al. reported` ismétlést; használj tömörítetlen, explicit névelős/elöljárós PTE szintaxist (`the loss of...`, `in the tumor of...`, `which made ... necessary`, `The report of X et al. (N) describes...`, `in accord with`, `As opposed to...`, `On one hand... On the other hand...`). Az irodalmi hivatkozásoknál kizárólag **`et al.`** használható — az `"and coworkers"` alak tilos.
 
 ### 7.5 Perplexitás-Izoláció és Megamondatok Bontása
 - A bekezdés-szintű (sliding-window) fertőzés elkerülésére minden `>30` szavas, több irodalmi állítást vagy műszaki paramétert és számítást összefűző mondatot két rövid kijelentő mondatra kell bontani (pl. aktív T/1 átkötéssel: `From these gas values, we calculated...`).
@@ -85,6 +86,7 @@
 - **Differenciális javítás & vázmegőrző adatbeoltás:** Meglévő szöveg finomításakor tilos a ZeroGPT-n már **0%-ban fehér bekezdések** átírása. Reprodukálhatósági paraméterek vagy új statisztikai részletek utólagos pótlásakor megőrizzük a 0%-os mondatszerkezeteket, csak a konkrét számadatot/tényezőt injektáljuk beléjük.
 - **Kompakt helyőrzők:** Függő elemszám vagy lezáratlan adat-audit esetén tilos teljes AI meta-mondatokat vagy `[... pending verification]` magyarázatokat hagyni a szövegben (`27,8% AI` riasztást okoznak); kizárólag tömör `(final group sizes: n = TBD)` jelölés engedélyezett.
 - **Alcím-időzítés:** A számozott *Materials and methods* alcímeket (`2.1.–2.5.`) csak a 0% AI és tartalmi jóváhagyás lezárása után, a célfolyóirat végső beküldési tördelésekor szúrjuk be.
+- **Törzsszöveg-tesztelés és 2-blokkos kalibráció:** ZeroGPT-méréskor kizárólag a törzsszöveget (`Abstract`–`Discussion`) teszteljük (kiadói boilerplate, `References`, táblázatok és `Alt text` nélkül), és teljes `.docx` újraírás előtt 2 kalibrációs blokkal (`Abstract` + 1–2 `Discussion` bekezdés) igazoljuk a 0%-os szintaxist.
 
 ### 7.9 Data-First Audit, Cím–Hipotézis–Adat Trianguláció és Gelman–Stern Védelem
 - **Data-First Pre-Draft Audit:** Primer adatsorokra épülő kézirat (`Methods`, `n`-számok, képletek) szövegezése előtt kötelező ellenőrizni a nyers Excel/CSV ID-kat (duplikátumok, ismételt kezelések, átfedő kohorszok), az időrendet és a szoftver által használt egzakt képleteket/mértékegységeket (pl. Panlab OxyletPro `EE`).

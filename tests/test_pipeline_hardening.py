@@ -365,6 +365,7 @@ class TestCheckPhaseGateHardening(unittest.TestCase):
             (proj_dir / "docs").mkdir(parents=True)
             (proj_dir / "literature").mkdir(parents=True)
 
+            (proj_dir / "docs/hypothesis_and_suffering.md").write_text("# Hypothesis", encoding="utf8")
             (proj_dir / "literature" / "pubmed_live.json").write_text(json.dumps({"count": 120}), encoding="utf-8")
             p2_md = proj_dir / "PHASE_2_SEARCH_STRATEGY_AND_WHITE_SPOT.md"
             p2_md.write_text("# Phase 2\nBrown et al., 2026 [PMID: 42635485]\n", encoding="utf-8")

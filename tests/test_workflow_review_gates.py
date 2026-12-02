@@ -126,6 +126,7 @@ class ResearchGateHandoffs(unittest.TestCase):
         self.project = self.root / "projects/trial"
         for directory in ("docs", "protocol", "literature"):
             (self.project / directory).mkdir(parents=True)
+        (self.project / "docs/hypothesis_and_suffering.md").write_text("# Hypothesis", encoding="utf8")
         self.matrix = self.project / "protocol/poolability_matrix.json"
         self.source = self.project / "PHASE_2_SEARCH_STRATEGY_AND_WHITE_SPOT.md"
         self.source.write_text("# Test project\nPMID: 12345678\n", encoding="utf8")
@@ -136,7 +137,7 @@ class ResearchGateHandoffs(unittest.TestCase):
         self.registry.parent.mkdir()
         self.trial = {
             "name": "Trial", "status": "ACTIVE", "current_phase": 3, "pipeline_version": "v1",
-            "pico": {"population": "Test group", "outcome": "Endpoint at day 10"},
+            "pico": {"population": "Test group", "intervention_exposure": "E", "comparator": "C", "title": "Trial", "outcome": "Endpoint at day 10"},
             "gates": {
                 "phase_1": {"pico_defined": True, "title_formula_valid": True, "suffering_narrative_present": True},
                 "phase_2": {"precedent_count": 10, "boolean_not_used": False, "pubmed_verified": True},
